@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.union
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -199,8 +202,9 @@ fun RecognitionScreen(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(LocalPlayerAwareWindowInsets.current)
-                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .symmetricInsetsPadding(
+                            LocalPlayerAwareWindowInsets.current.union(WindowInsets.displayCutout),
+                        )
                         .padding(horizontal = 32.dp, vertical = 16.dp),
                 ) {
                     val landscape = maxWidth > maxHeight
@@ -251,6 +255,22 @@ fun RecognitionScreen(
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = if (state is RecognitionState.Found) colors.surface else Color.Transparent,
             ),
+        )
+    }
+}
+
+/**
+ * Pads by the larger inset of each axis on both of its sides, so content centered inside stays
+ * centered on the screen even though the app bar and system bars are on one side only.
+ */
+@Composable
+private fun Modifier.symmetricInsetsPadding(insets: WindowInsets): Modifier {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    return with(density) {
+        padding(
+            horizontal = maxOf(insets.getLeft(density, direction), insets.getRight(density, direction)).toDp(),
+            vertical = maxOf(insets.getTop(density), insets.getBottom(density)).toDp(),
         )
     }
 }
