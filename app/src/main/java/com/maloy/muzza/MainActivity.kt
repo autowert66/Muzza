@@ -62,6 +62,11 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -1151,9 +1156,29 @@ class MainActivity : ComponentActivity() {
                                 val doubleClickInterval = 300L
                                 val isSelected =
                                     navBackStackEntry?.destination?.hierarchy?.any { it.route == screen.route } == true
+                                val interactionSource = remember { MutableInteractionSource() }
+                                // Holding Explore opens song recognition; the release must not also count as a click.
+                                var exploreLongPressed by remember { mutableStateOf(false) }
+                                if (screen.route == Screens.Explore.route && isSongRecognitionSupported) {
+                                    val haptic = LocalHapticFeedback.current
+                                    val longPressTimeout = LocalViewConfiguration.current.longPressTimeoutMillis
+                                    LaunchedEffect(interactionSource) {
+                                        interactionSource.interactions.collectLatest { interaction ->
+                                            if (interaction is PressInteraction.Press) {
+                                                exploreLongPressed = false
+                                                delay(longPressTimeout)
+                                                exploreLongPressed = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onActiveChange(false)
+                                                navController.navigate("recognize") { launchSingleTop = true }
+                                            }
+                                        }
+                                    }
+                                }
 
                                 NavigationBarItem(
                                     selected = isSelected,
+                                    interactionSource = interactionSource,
                                     icon = {
                                         Icon(
                                             painter = painterResource(
@@ -1172,6 +1197,10 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onClick = {
+                                        if (exploreLongPressed) {
+                                            exploreLongPressed = false
+                                            return@NavigationBarItem
+                                        }
                                         if (screen.route == Screens.Explore.route) {
                                             val currentTime = System.currentTimeMillis()
                                             if (currentTime - lastExploreClickTime < doubleClickInterval) {
