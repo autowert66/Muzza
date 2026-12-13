@@ -1305,7 +1305,8 @@ class MusicService : MediaLibraryService(),
 
         if (!canUseAudioEffects) {
             releaseLoudnessEnhancer()
-            audioGainProcessor.targetGainDb = gain?.toFloat() ?: 0f
+            // `gain` is in millibels (LoudnessEnhancer units); the processor takes dB.
+            audioGainProcessor.targetGainDb = gain?.let { it / 100f } ?: 0f
             return
         }
 

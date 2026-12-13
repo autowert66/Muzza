@@ -82,8 +82,8 @@ class LoudnessGainProcessorTest {
     @Test
     fun `positive gain saturates instead of wrapping`() {
         val processor = LoudnessGainProcessor()
-        processor.targetGainDb = 24f
-        val input = shortArrayOf(10000, -10000, Short.MAX_VALUE, Short.MIN_VALUE)
+        processor.targetGainDb = 8f
+        val input = shortArrayOf(20000, -20000, Short.MAX_VALUE, Short.MIN_VALUE)
         val out = process(processor, input)
         // Wrapping would turn a large positive sample negative; saturating clamps to MAX/MIN.
         assertEquals(Short.MAX_VALUE.toInt(), out[0].toInt())
@@ -96,9 +96,9 @@ class LoudnessGainProcessorTest {
     fun `gain is clamped to the supported range`() {
         val processor = LoudnessGainProcessor()
         processor.targetGainDb = 100_000f
-        assertEquals(800f, processor.targetGainDb, 0.001f)
+        assertEquals(8f, processor.targetGainDb, 0.001f)
         processor.targetGainDb = -100_000f
-        assertEquals(-800f, processor.targetGainDb, 0.001f)
+        assertEquals(-8f, processor.targetGainDb, 0.001f)
     }
 
     @Test

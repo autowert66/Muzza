@@ -25,16 +25,16 @@ import kotlin.math.pow
 class LoudnessGainProcessor : BaseAudioProcessor() {
 
     private companion object {
-        const val MIN_GAIN_DB = -800f
-        const val MAX_GAIN_DB = 800f
+        const val MIN_GAIN_DB = -8f
+        const val MAX_GAIN_DB = 8f
     }
 
     /** Linear amplitude currently in use, derived from [targetGainDb]. */
     private var amplitude = 1f
 
     /**
-     * Target gain in dB, applied to the next buffer processed. Clamped to the same range the
-     * platform `LoudnessEnhancer` was driven with.
+     * Target gain in dB, applied to the next buffer processed. Clamped to ±8 dB, the same range
+     * (±800 mB) the platform `LoudnessEnhancer` is driven with.
      */
     @Volatile
     var targetGainDb: Float = 0f
