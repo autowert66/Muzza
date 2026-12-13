@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,7 +63,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -74,11 +77,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.maloy.innertube.YouTube
+import com.maloy.innertube.models.SongItem
 import com.maloy.innertube.models.WatchEndpoint
 import com.maloy.muzza.LocalPlayerAwareWindowInsets
 import com.maloy.muzza.LocalPlayerConnection
 import com.maloy.muzza.R
 import com.maloy.muzza.constants.ThumbnailCornerRadius
+import com.maloy.muzza.extensions.togglePlayPause
 import com.maloy.muzza.models.toMediaMetadata
 import com.maloy.muzza.playback.queues.YouTubeQueue
 import com.maloy.muzza.recognition.RecognitionState
@@ -86,6 +91,9 @@ import com.maloy.muzza.recognition.RecognitionViewModel
 import com.maloy.muzza.recognition.isSongRecognitionSupported
 import com.maloy.muzza.ui.component.IconButton
 import com.maloy.muzza.ui.component.ListenButton
+import com.maloy.muzza.ui.component.LocalMenuState
+import com.maloy.muzza.ui.component.YouTubeListItem
+import com.maloy.muzza.ui.menu.YouTubeSongMenu
 import com.maloy.muzza.ui.utils.backToMain
 import com.maloy.muzza.utils.urlEncode
 import com.maloy.soundsearch.RecognizedSong
@@ -107,6 +115,7 @@ fun RecognitionScreen(
     val coroutineScope = rememberCoroutineScope()
     val state by viewModel.state.collectAsState()
     val level by viewModel.level.collectAsState()
+    val resolved by viewModel.resolved.collectAsState()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -179,6 +188,8 @@ fun RecognitionScreen(
             if (showResults && found != null) {
                 ResultsList(
                     songs = found.songs,
+                    resolved = resolved,
+                    navController = navController,
                     onPlay = onPlay,
                     onSearch = onSearch,
                     onTryAgain = listen,
@@ -370,10 +381,18 @@ private fun StatusMessage(title: String, onTryAgain: (() -> Unit)?, detail: Stri
 @Composable
 private fun ResultsList(
     songs: List<RecognizedSong>,
+    resolved: Map<RecognizedSong, SongItem>,
+    navController: NavController,
     onPlay: (RecognizedSong) -> Unit,
     onSearch: (RecognizedSong) -> Unit,
     onTryAgain: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val playerConnection = LocalPlayerConnection.current
+    val menuState = LocalMenuState.current
+    val haptic = LocalHapticFeedback.current
+    val isPlaying by playerConnection?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
+    val mediaMetadata by playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
     val insets = LocalPlayerAwareWindowInsets.current
     LazyColumn(
         modifier = Modifier
@@ -382,7 +401,55 @@ private fun ResultsList(
             .windowInsetsPadding(insets),
     ) {
         items(songs) { song ->
-            RecognizedSongRow(song = song, onClick = { onPlay(song) }, onSearch = { onSearch(song) })
+            val item = resolved[song]
+            if (item == null) {
+                RecognizedSongRow(song = song, onClick = { onPlay(song) }, onSearch = { onSearch(song) })
+                return@items
+            }
+            val showMenu = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                menuState.show {
+                    YouTubeSongMenu(song = item, navController = navController, onDismiss = menuState::dismiss)
+                }
+            }
+            YouTubeListItem(
+                item = item,
+                isActive = mediaMetadata?.id == item.id,
+                isPlaying = isPlaying,
+                trailingContent = {
+                    song.score?.let { score ->
+                        Text(
+                            text = stringResource(R.string.recognize_song_match_percent, (score * 100).roundToInt()),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(onClick = { onSearch(song) }, onLongClick = {}) {
+                        Icon(painterResource(R.drawable.search), contentDescription = stringResource(R.string.search))
+                    }
+                    IconButton(onClick = showMenu, onLongClick = {}) {
+                        Icon(painterResource(R.drawable.more_vert), contentDescription = null)
+                    }
+                },
+                modifier = Modifier.combinedClickable(
+                    onClick = {
+                        val connection = playerConnection ?: return@combinedClickable
+                        if (item.id == mediaMetadata?.id) {
+                            connection.player.togglePlayPause()
+                        } else {
+                            connection.playQueue(
+                                YouTubeQueue(
+                                    context = context,
+                                    title = item.title,
+                                    endpoint = WatchEndpoint(videoId = item.id),
+                                    preloadItem = item.toMediaMetadata(),
+                                )
+                            )
+                        }
+                    },
+                    onLongClick = showMenu,
+                ),
+            )
         }
         item {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {

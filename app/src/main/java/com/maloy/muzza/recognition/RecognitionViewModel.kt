@@ -6,13 +6,19 @@ import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresPermission
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.maloy.innertube.YouTube
+import com.maloy.innertube.models.SongItem
 import com.maloy.soundsearch.RecognitionResult
 import com.maloy.soundsearch.RecognizedSong
 import com.maloy.soundsearch.SoundSearch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 sealed class RecognitionState {
@@ -30,6 +36,13 @@ class RecognitionViewModel : ViewModel() {
     /** Microphone loudness while listening, 0 to 1. */
     private val _level = MutableStateFlow(0f)
     val level: StateFlow<Float> = _level
+
+    /**
+     * YouTube Music songs for the recognized songs, filled in after a match, so results can be
+     * shown with the regular song item and menu. Songs that could not be resolved are missing.
+     */
+    private val _resolved = MutableStateFlow<Map<RecognizedSong, SongItem>>(emptyMap())
+    val resolved: StateFlow<Map<RecognizedSong, SongItem>> = _resolved
 
     /** The screen starts listening on its first visit only, not when navigating back to it. */
     var autoStarted = false
@@ -51,13 +64,32 @@ class RecognitionViewModel : ViewModel() {
                 )
             }.getOrElse { RecognitionResult.Failure(it.message ?: it.javaClass.simpleName, it) }
             _level.value = 0f
+            if (result is RecognitionResult.Match) _resolved.value = emptyMap()
             _state.value = when (result) {
                 is RecognitionResult.Match -> RecognitionState.Found(result.songs)
                 RecognitionResult.NoMatch -> RecognitionState.NotFound
                 is RecognitionResult.Failure -> RecognitionState.Failed(result.message)
             }
+            if (result is RecognitionResult.Match) _resolved.value = resolve(result.songs)
         }
     }
+
+    private suspend fun resolve(songs: List<RecognizedSong>): Map<RecognizedSong, SongItem> =
+        withContext(Dispatchers.IO) {
+            val byVideoId = songs.mapNotNull { it.youtubeVideoId }.distinct().takeIf { it.isNotEmpty() }
+                ?.let { ids -> YouTube.queue(ids).getOrNull()?.associateBy { it.id } }
+                .orEmpty()
+            songs.map { song ->
+                async {
+                    val item = song.youtubeVideoId?.let(byVideoId::get)
+                        ?: YouTube.search(
+                            listOfNotNull(song.title, song.artist).joinToString(" "),
+                            YouTube.SearchFilter.FILTER_SONG,
+                        ).getOrNull()?.items?.filterIsInstance<SongItem>()?.firstOrNull()
+                    item?.let { song to it }
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
 
     /** Stops listening. Results already shown are kept. */
     fun stopListening() {
