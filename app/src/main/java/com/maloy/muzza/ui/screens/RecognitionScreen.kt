@@ -16,6 +16,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -177,14 +184,21 @@ fun RecognitionScreen(
                     onTryAgain = listen,
                 )
             } else {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                BoxWithConstraints(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(LocalPlayerAwareWindowInsets.current)
-                        .padding(horizontal = 32.dp),
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .padding(horizontal = 32.dp, vertical = 16.dp),
                 ) {
+                    val landscape = maxWidth > maxHeight
+                    // Leave room for the status text under the button in portrait.
+                    val buttonSize = minOf(
+                        290.dp,
+                        if (landscape) maxHeight else maxHeight - 96.dp,
+                        if (landscape) maxWidth / 2 else maxWidth,
+                    ).coerceAtLeast(120.dp)
                     when {
                         !isSongRecognitionSupported -> StatusMessage(
                             title = stringResource(R.string.recognize_song_unsupported),
@@ -202,6 +216,8 @@ fun RecognitionScreen(
                         else -> ListeningContent(
                             listening = state == RecognitionState.Listening,
                             level = level,
+                            landscape = landscape,
+                            buttonSize = buttonSize,
                             onClick = { if (state == RecognitionState.Listening) viewModel.stopListening() else listen() },
                         )
                     }
@@ -229,7 +245,13 @@ fun RecognitionScreen(
 }
 
 @Composable
-private fun ListeningContent(listening: Boolean, level: Float, onClick: () -> Unit) {
+private fun ListeningContent(
+    listening: Boolean,
+    level: Float,
+    landscape: Boolean,
+    buttonSize: Dp,
+    onClick: () -> Unit,
+) {
     // While listening, nudge the user to keep going once the quick-match window has passed.
     var longListen by remember { mutableStateOf(false) }
     LaunchedEffect(listening) {
@@ -239,24 +261,51 @@ private fun ListeningContent(listening: Boolean, level: Float, onClick: () -> Un
             longListen = true
         }
     }
-    ListenButton(
-        listening = listening,
-        level = level,
-        onClick = onClick,
-        contentDescription = stringResource(R.string.recognize_song),
-    )
-    Spacer(Modifier.height(16.dp))
+    val button = @Composable {
+        ListenButton(
+            listening = listening,
+            level = level,
+            onClick = onClick,
+            contentDescription = stringResource(R.string.recognize_song),
+            size = buttonSize,
+        )
+    }
+    if (landscape) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            button()
+            Spacer(Modifier.width(40.dp))
+            ListeningStatus(listening, longListen, TextAlign.Start, Modifier.widthIn(max = 320.dp))
+        }
+    } else {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            button()
+            Spacer(Modifier.height(16.dp))
+            ListeningStatus(listening, longListen, TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun ListeningStatus(
+    listening: Boolean,
+    longListen: Boolean,
+    textAlign: TextAlign,
+    modifier: Modifier = Modifier,
+) {
     AnimatedContent(
         targetState = Triple(listening, longListen, Unit),
         transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
         label = "status",
+        modifier = modifier,
     ) { (isListening, isLong, _) ->
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            horizontalAlignment = if (textAlign == TextAlign.Start) Alignment.Start else Alignment.CenterHorizontally,
+        ) {
             Text(
                 text = stringResource(if (isListening) R.string.recognize_song_listening else R.string.recognize_song_tap),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
+                textAlign = textAlign,
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -269,14 +318,18 @@ private fun ListeningContent(listening: Boolean, level: Float, onClick: () -> Un
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
+                textAlign = textAlign,
             )
         }
     }
 }
 
 @Composable
-private fun StatusMessage(title: String, onTryAgain: (() -> Unit)?, detail: String? = null) {
+private fun StatusMessage(title: String, onTryAgain: (() -> Unit)?, detail: String? = null) = Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center,
+    modifier = Modifier.verticalScroll(rememberScrollState()),
+) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
