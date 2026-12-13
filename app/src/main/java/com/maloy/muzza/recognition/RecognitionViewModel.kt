@@ -17,6 +17,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -63,6 +64,8 @@ class RecognitionViewModel : ViewModel() {
                     country = locale.country.ifEmpty { "US" },
                 )
             }.getOrElse { RecognitionResult.Failure(it.message ?: it.javaClass.simpleName, it) }
+            // A cancelled run (stopped or restarted) must not report its cancellation as a failure.
+            ensureActive()
             _level.value = 0f
             if (result is RecognitionResult.Match) _resolved.value = emptyMap()
             _state.value = when (result) {

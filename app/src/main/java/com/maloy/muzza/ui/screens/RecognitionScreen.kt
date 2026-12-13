@@ -2,6 +2,9 @@ package com.maloy.muzza.ui.screens
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -141,7 +144,11 @@ fun RecognitionScreen(
         }
     }
     // Leaving the screen stops the microphone; results stay for when the user comes back.
-    DisposableEffect(Unit) { onDispose { viewModel.stopListening() } }
+    // A configuration change (rotation) recreates the screen but keeps the view model, so keep listening.
+    val activity = context.findActivity()
+    DisposableEffect(Unit) {
+        onDispose { if (activity?.isChangingConfigurations != true) viewModel.stopListening() }
+    }
 
     val onSearch: (RecognizedSong) -> Unit = { song ->
         navController.navigate("search/${listOfNotNull(song.title, song.artist).joinToString(" ").urlEncode()}")
@@ -257,6 +264,12 @@ fun RecognitionScreen(
             ),
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /**
