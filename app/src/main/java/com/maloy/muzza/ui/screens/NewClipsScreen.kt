@@ -1,7 +1,6 @@
 package com.maloy.muzza.ui.screens
 
 import android.annotation.SuppressLint
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -58,6 +58,7 @@ import com.maloy.muzza.extensions.toMediaItem
 import com.maloy.muzza.models.toMediaMetadata
 import com.maloy.muzza.playback.queues.ListQueue
 import com.maloy.muzza.playback.queues.YouTubeQueue
+import com.maloy.muzza.ui.component.EmptyPlaceholder
 import com.maloy.muzza.ui.component.HideOnScrollFAB
 import com.maloy.muzza.ui.component.IconButton
 import com.maloy.muzza.ui.component.LazyColumnScrollbar
@@ -65,6 +66,8 @@ import com.maloy.muzza.ui.component.LazyVerticalGridScrollbar
 import com.maloy.muzza.ui.component.LocalMenuState
 import com.maloy.muzza.ui.component.YouTubeGridItem
 import com.maloy.muzza.ui.component.YouTubeListItem
+import com.maloy.muzza.ui.component.predictiveBackExit
+import com.maloy.muzza.ui.component.rememberPredictiveBackProgress
 import com.maloy.muzza.ui.component.shimmer.GridItemPlaceHolder
 import com.maloy.muzza.ui.component.shimmer.ListItemPlaceHolder
 import com.maloy.muzza.ui.component.shimmer.ShimmerHost
@@ -110,7 +113,9 @@ fun NewClipScreen(
 
     var viewType by rememberEnumPreference(ClipViewTypeKey, LibraryViewType.GRID)
 
-    val newClips by viewModel.newClips.collectAsState()
+    val newClipsState by viewModel.newClips.collectAsState()
+    val isLoading = newClipsState == null
+    val newClips = newClipsState.orEmpty()
 
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val pullRefreshState = rememberPullToRefreshState()
@@ -126,9 +131,10 @@ fun NewClipScreen(
         inSelectMode = false
         selection.clear()
     }
-    if (inSelectMode) {
-        BackHandler(onBack = onExitSelectionMode)
-    }
+    val selectionBackProgress = rememberPredictiveBackProgress(
+        enabled = inSelectMode,
+        onBack = onExitSelectionMode,
+    )
 
     LaunchedEffect(inSelectMode) {
         backStackEntry?.savedStateHandle?.set("inSelectMode", inSelectMode)
@@ -230,13 +236,21 @@ fun NewClipScreen(
                                 )
                         )
                     }
-                    if (newClips.isEmpty()) {
+                    if (isLoading) {
                         item(key = "loading") {
                             ShimmerHost {
                                 repeat(8) {
                                     ListItemPlaceHolder()
                                 }
                             }
+                        }
+                    } else if (newClips.isEmpty()) {
+                        item(key = "empty") {
+                            EmptyPlaceholder(
+                                icon = R.drawable.slow_motion_video,
+                                text = stringResource(R.string.no_results_found),
+                                modifier = Modifier.fillParentMaxSize()
+                            )
                         }
                     }
                 }
@@ -310,11 +324,18 @@ fun NewClipScreen(
                                 )
                         )
                     }
-                    if (newClips.isEmpty()) {
+                    if (isLoading) {
                         items(8) {
                             ShimmerHost {
                                 GridItemPlaceHolder(videoThumbnail = true)
                             }
+                        }
+                    } else if (newClips.isEmpty()) {
+                        item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                            EmptyPlaceholder(
+                                icon = R.drawable.slow_motion_video,
+                                text = stringResource(R.string.no_results_found),
+                            )
                         }
                     }
                 }
@@ -353,6 +374,7 @@ fun NewClipScreen(
 
     if (inSelectMode) {
         CenterAlignedTopAppBar(
+            modifier = Modifier.predictiveBackExit(selectionBackProgress),
             title = {
                 Text(pluralStringResource(R.plurals.n_selected, selection.size, selection.size))
             },

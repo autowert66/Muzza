@@ -28,7 +28,7 @@ class NewClipsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: MusicDatabase,
 ) : ViewModel() {
-    private val _newClips = MutableStateFlow<List<SongItem>>(emptyList())
+    private val _newClips = MutableStateFlow<List<SongItem>?>(null)
     val newClips = _newClips.asStateFlow()
 
     private val _error = MutableStateFlow<String?>(null)
@@ -57,6 +57,7 @@ class NewClipsViewModel @Inject constructor(
                     .filterExplicit(context.dataStore.get(HideExplicitKey, false))
             }.onFailure {
                 reportException(it)
+                if (_newClips.value == null) _newClips.value = emptyList()
             }
         }
     }
