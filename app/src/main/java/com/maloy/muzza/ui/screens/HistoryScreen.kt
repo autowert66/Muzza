@@ -3,7 +3,6 @@ package com.maloy.muzza.ui.screens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -50,7 +49,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -93,6 +91,7 @@ import com.maloy.muzza.ui.menu.SongSelectionMenu
 import com.maloy.muzza.ui.menu.YouTubeSongMenu
 import com.maloy.muzza.ui.menu.YouTubeSongSelectionMenu
 import com.maloy.muzza.ui.utils.backToMain
+import com.maloy.muzza.ui.utils.filterSwipe
 import com.maloy.muzza.ui.utils.switchFilter
 import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.rememberEnumPreference
@@ -241,31 +240,10 @@ fun HistoryScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                var totalDrag = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { totalDrag = 0f },
-                    onHorizontalDrag = { _, dragAmount -> if (ytmSync && isLoggedIn && isInternetAvailable(context)) totalDrag += dragAmount },
-                    onDragEnd = {
-                        if (ytmSync && isLoggedIn && isInternetAvailable(context)) {
-                            val threshold = 100f
-                            when {
-                                totalDrag > threshold -> switchFilter(
-                                    historySource,
-                                    filterOrder,
-                                    -1
-                                ) { historySource = it }
-
-                                totalDrag < -threshold -> switchFilter(
-                                    historySource,
-                                    filterOrder,
-                                    1
-                                ) { historySource = it }
-                            }
-                            totalDrag = 0f
-                        }
-                    }
-                )
+            .filterSwipe { direction ->
+                if (ytmSync && isLoggedIn && isInternetAvailable(context)) {
+                    switchFilter(historySource, filterOrder, direction) { historySource = it }
+                }
             }
             .pullToRefresh(
                 state = pullRefreshState,
