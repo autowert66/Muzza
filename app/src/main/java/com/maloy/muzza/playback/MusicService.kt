@@ -1569,9 +1569,10 @@ class MusicService : MediaLibraryService(),
      * Applies the remedy that matches [error] and then prepares the player once, keeping the
      * queue order and position. Replaces any retry that is still pending.
      *
-     * - A cache entry with a wrong content length (position out of range) is dropped so it is
-     *   rebuilt from scratch. The bad length is persisted in the SimpleCache database under
-     *   filesDir, so neither a restart nor Android's "clear cache" would remove it.
+     * - A player cache entry with a wrong content length (position out of range) is dropped so it
+     *   is rebuilt from scratch. The bad length is persisted in the SimpleCache database under
+     *   filesDir, so neither a restart nor Android's "clear cache" would remove it. Downloaded
+     *   items are never touched here.
      * - A CDN 403 marks the stream client as failed so the next resolution falls back to another.
      * - Anything else is retried after a short delay.
      */
@@ -1591,8 +1592,11 @@ class MusicService : MediaLibraryService(),
                 withContext(Dispatchers.IO) {
                     runCatching { playerCache.removeResource(mediaId) }
                         .onFailure { Timber.tag(TAG).w(it, "playerCache.removeResource($mediaId) failed") }
-                    runCatching { downloadCache.removeResource(mediaId) }
-                        .onFailure { Timber.tag(TAG).w(it, "downloadCache.removeResource($mediaId) failed") }
+                    // A completed download lives only in downloadCache and DownloadManager still
+                    // lists it as completed, so deleting its bytes here would corrupt that state.
+                    if (mediaId in downloadCache.keys) {
+                        Timber.tag(TAG).w("$mediaId is a downloaded item; keeping its download cache entry")
+                    }
                 }
             } else {
                 delay(500.milliseconds)
