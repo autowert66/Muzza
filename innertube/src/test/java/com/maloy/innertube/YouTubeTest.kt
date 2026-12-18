@@ -7,6 +7,7 @@ import com.maloy.innertube.YouTube.SearchFilter.Companion.FILTER_FEATURED_PLAYLI
 import com.maloy.innertube.YouTube.SearchFilter.Companion.FILTER_SONG
 import com.maloy.innertube.YouTube.SearchFilter.Companion.FILTER_VIDEO
 import com.maloy.innertube.models.WatchEndpoint
+import com.maloy.innertube.models.YouTubeClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.get
@@ -24,7 +25,7 @@ class YouTubeTest {
     @Test
     fun `Check 'player' endpoint`() = runBlocking {
         VIDEO_IDS.forEach { videoId ->
-            val playerResponse = youTube.player(videoId).getOrThrow()
+            val playerResponse = youTube.player(videoId, client = YouTubeClient.ANDROID_MUSIC).getOrThrow()
             assertTrue(playerResponse.playabilityStatus.status == "OK")
         }
     }
@@ -32,7 +33,7 @@ class YouTubeTest {
     @Test
     fun `Check playable stream`() = runBlocking {
         VIDEO_IDS.forEach { videoId ->
-            val playerResponse = youTube.player(videoId).getOrThrow()
+            val playerResponse = youTube.player(videoId, client = YouTubeClient.ANDROID_MUSIC).getOrThrow()
             val format = playerResponse.streamingData!!.adaptiveFormats[0]
             val url = format.url!!
             println(url)
@@ -90,7 +91,7 @@ class YouTubeTest {
         assertTrue(artist.sections.isNotEmpty())
         artist = youTube.artist("UCy2RKLxIOMOfGld_yBYEBLw").getOrThrow()
         assertTrue(artist.sections.isNotEmpty())
-        val album = youTube.album("MPREb_oNAdr9eUOfS").getOrThrow()
+        val album = youTube.album("MPREb_oNAdr9eUOfS")!!.getOrThrow()
         assertTrue(album.songs.isNotEmpty())
         val playlist = youTube.playlist("RDCLAK5uy_mHAEb33pqvgdtuxsemicZNu-5w6rLRweo").getOrThrow()
         assertTrue(playlist.songs.isNotEmpty())
