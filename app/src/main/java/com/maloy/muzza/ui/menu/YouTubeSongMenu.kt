@@ -446,7 +446,7 @@ fun YouTubeSongMenu(
                 HorizontalDivider()
             }
         }
-        song.album?.id.let { albumId ->
+        song.album?.id?.let { albumId ->
             if (!song.isVideoSong) {
                 ListMenuItem(
                     icon = R.drawable.album,
