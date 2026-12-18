@@ -1842,7 +1842,7 @@ class MusicService : MediaLibraryService(),
         scope.launch(Dispatchers.IO) { recoverSong(mediaId, playbackData) }
 
         val streamUrl = playbackData.streamUrl
-        playbackData.streamClient?.let { resolvedStreamClients[mediaId] = it }
+        resolvedStreamClients[mediaId] = playbackData.streamClient
         resolvedStreamUrls[mediaId] =
             streamUrl to System.currentTimeMillis() + (playbackData.streamExpiresInSeconds * 1000L)
         playbackData.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.let {
