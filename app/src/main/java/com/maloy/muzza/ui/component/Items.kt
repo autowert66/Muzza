@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.SdCard
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,6 +93,7 @@ import com.maloy.innertube.models.WatchEndpoint
 import com.maloy.innertube.models.YTItem
 import com.maloy.innertube.utils.completed
 import com.maloy.muzza.LocalDatabase
+import com.maloy.muzza.LocalCachedSongs
 import com.maloy.muzza.LocalDownloadUtil
 import com.maloy.muzza.LocalListenTogetherManager
 import com.maloy.muzza.LocalPlayerConnection
@@ -117,7 +119,6 @@ import com.maloy.muzza.models.data.CommunityPlaylistItem
 import com.maloy.muzza.models.data.DailyDiscoverItem
 import com.maloy.muzza.models.toMediaMetadata
 import com.maloy.muzza.playback.queues.ListQueue
-import com.maloy.muzza.playback.queues.ListQueuePlaylist
 import com.maloy.muzza.playback.queues.YouTubePlaylistRadio
 import com.maloy.muzza.playback.queues.YouTubeQueue
 import com.maloy.muzza.ui.menu.AlbumMenu
@@ -336,6 +337,9 @@ fun SongListItem(
                 .collectAsState(initial = null)
             Icon.Download(download?.state)
         }
+        if (!song.song.isLocal && rememberIsCached(song.id)) {
+            Icon.Cached()
+        }
     },
     isActive: Boolean = false,
     isPlaying: Boolean = false,
@@ -422,6 +426,9 @@ fun SongGridItem(
             val download by LocalDownloadUtil.current.getDownload(song.id)
                 .collectAsState(initial = null)
             Icon.Download(download?.state)
+        }
+        if (!song.song.isLocal && rememberIsCached(song.id)) {
+            Icon.Cached()
         }
     },
     isActive: Boolean = false,
@@ -672,7 +679,11 @@ fun AlbumGridItem(
     fillMaxWidth: Boolean = false,
 ) = GridItem(
     title = album.album.title,
-    subtitle = album.artists.joinToString { it.name },
+    subtitle = joinByBullet(
+        album.artists.joinToString { it.name },
+        pluralStringResource(R.plurals.n_song, album.album.songCount, album.album.songCount),
+        album.album.year?.toString()
+    ),
     badges = badges,
     thumbnailContent = {
         val database = LocalDatabase.current
@@ -1090,6 +1101,9 @@ fun MediaMetadataListItem(
         }
         if (song?.song?.isLocal == true) {
             Icon.LocalSong()
+        }
+        if (song?.song?.isLocal != true && rememberIsCached(song?.id)) {
+            Icon.Cached()
         }
         val download by LocalDownloadUtil.current.getDownload(song?.id)
             .collectAsState(initial = null)
@@ -1682,7 +1696,7 @@ fun YouTubeListItem(
         val database = LocalDatabase.current
         val song by database.song(item.id).collectAsState(initial = null)
         val album by database.album(item.id).collectAsState(initial = null)
-        val playlist by database.playlist(item.id).collectAsState(initial = null)
+        val playlist by database.playlistByBrowseId(item.id).collectAsState(initial = null)
 
         if (item.explicit || item is SongItem && song?.song?.explicit == true) {
             Icon.Explicit()
@@ -1699,6 +1713,9 @@ fun YouTubeListItem(
         if (item is SongItem) {
             val downloads by LocalDownloadUtil.current.downloads.collectAsState()
             Icon.Download(downloads[item.id]?.state)
+        }
+        if (item is SongItem && rememberIsCached(item.id)) {
+            Icon.Cached()
         }
     },
     isActive: Boolean = false,
@@ -1804,7 +1821,7 @@ fun YouTubeGridItem(
         val database = LocalDatabase.current
         val song by database.song(item.id).collectAsState(initial = null)
         val album by database.album(item.id).collectAsState(initial = null)
-        val playlist by database.playlist(item.id).collectAsState(initial = null)
+        val playlist by database.playlistByBrowseId(item.id).collectAsState(initial = null)
 
         if (item.explicit || item is SongItem && song?.song?.explicit == true) {
             Icon.Explicit()
@@ -1821,6 +1838,9 @@ fun YouTubeGridItem(
         if (item is SongItem) {
             val downloads by LocalDownloadUtil.current.downloads.collectAsState()
             Icon.Download(downloads[item.id]?.state)
+        }
+        if (item is SongItem && rememberIsCached(item.id)) {
+            Icon.Cached()
         }
     },
     thumbnailRatio: Float = if (item is SongItem && item.isVideoSong) 16f / 9 else 1f,
@@ -1914,16 +1934,23 @@ fun YouTubeGridItem(
             }
         )
         ItemsPlayButton(
-            visible = (item is PlaylistItem || item is SongItem && !item.isVideoSong) && !isActive,
+            visible = (item is PlaylistItem || item is SongItem && (!item.isVideoSong && item.album?.id != null)) && !isActive,
             onClick = {
                 if (item is PlaylistItem) {
-                    val listQueuePlaylist = ListQueuePlaylist(
-                        playlistId = item.id,
-                        playlistTitle = item.title,
-                        coroutineScope = coroutineScope,
-                        playerConnection = playerConnection
-                    )
-                    listQueuePlaylist.play()
+                    coroutineScope.launch {
+                        withContext(Dispatchers.IO) {
+                            YouTube.playlist(item.id).completed()
+                                .getOrNull()?.songs.orEmpty()
+                        }
+                            .let { songs ->
+                                playerConnection.playQueue(
+                                    ListQueue(
+                                        title = item.title,
+                                        items = songs.map { it.toMediaItemWithPlaylist(item.id) }
+                                    )
+                                )
+                            }
+                    }
                 } else if (item is SongItem) {
                     playerConnection.playQueue(
                         YouTubeQueue(
@@ -1937,7 +1964,7 @@ fun YouTubeGridItem(
             }
         )
         ItemsVideoPlayButton(
-            visible = (item is SongItem && item.isVideoSong) && !isActive,
+            visible = (item is SongItem && (item.isVideoSong || item.album?.id == null)) && !isActive,
             onClick = {
                 if (item is SongItem) {
                     playerConnection.playQueue(
@@ -2233,6 +2260,17 @@ private object Icon {
     }
 
     @Composable
+    fun Cached() {
+        Icon (
+            imageVector = Icons.Rounded.Sync,
+            contentDescription = null,
+            modifier = Modifier
+                .size(18.dp)
+                .padding(end = 2.dp)
+        )
+    }
+
+    @Composable
     fun Download(state: Int?) {
         when (state) {
             STATE_COMPLETED -> Icon(
@@ -2275,4 +2313,11 @@ private object Icon {
                 .padding(end = 2.dp)
         )
     }
+}
+/** Whether the song is fully cached (and not downloaded); only observes the cache while composed. */
+@Composable
+fun rememberIsCached(songId: String?): Boolean {
+    if (songId == null) return false
+    val cachedIds by LocalCachedSongs.current.ids.collectAsState()
+    return songId in cachedIds
 }

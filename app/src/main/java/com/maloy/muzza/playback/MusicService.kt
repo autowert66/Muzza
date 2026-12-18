@@ -74,7 +74,6 @@ import com.maloy.innertube.models.SongItem
 import com.maloy.innertube.models.WatchEndpoint
 import com.maloy.muzza.MainActivity
 import com.maloy.muzza.R
-import com.maloy.muzza.constants.AddingPlayedSongsToYTMHistoryKey
 import com.maloy.muzza.constants.AudioNormalizationKey
 import com.maloy.muzza.constants.AudioOffload
 import com.maloy.muzza.constants.AudioQuality
@@ -102,13 +101,6 @@ import com.maloy.muzza.constants.ShowLyricsKey
 import com.maloy.muzza.constants.SkipSilenceKey
 import com.maloy.muzza.constants.StopMusicOnTaskClearKey
 import com.maloy.muzza.constants.StopPlayingSongWhenMinimumVolumeKey
-import com.maloy.muzza.constants.StreamSourceAndroidCreatorKey
-import com.maloy.muzza.constants.StreamSourceAndroidVRKey
-import com.maloy.muzza.constants.StreamSourceIOSKey
-import com.maloy.muzza.constants.StreamSourceTVHTML5Key
-import com.maloy.muzza.constants.StreamSourceVisionOSKey
-import com.maloy.muzza.constants.StreamSourceWebCreatorKey
-import com.maloy.muzza.constants.StreamSourceWebRemixKey
 import com.maloy.muzza.db.MusicDatabase
 import com.maloy.muzza.db.entities.Event
 import com.maloy.muzza.db.entities.FormatEntity
@@ -139,12 +131,14 @@ import com.maloy.muzza.playback.queues.YouTubeQueue
 import com.maloy.muzza.playback.queues.filterExplicit
 import com.maloy.muzza.utils.CoilBitmapLoader
 import com.maloy.muzza.utils.DiscordRPC
-import com.maloy.muzza.utils.YTPlayerUtils
+import com.maloy.muzza.utils.InnerTubeXPlayer
+import com.maloy.muzza.utils.InnerTubeXPlayer.playerResponseForPlayback
 import com.maloy.muzza.utils.dataStore
 import com.maloy.muzza.utils.enumPreference
 import com.maloy.muzza.utils.get
 import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.reportException
+import com.metrolist.innertubex.extraction.ContentHints
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -186,7 +180,6 @@ import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import javax.inject.Inject
-import kotlin.collections.buildSet
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -212,8 +205,6 @@ class MusicService : MediaLibraryService(),
     @Inject
     lateinit var listenTogetherManager: ListenTogetherManager
 
-    private lateinit var context: Context
-
     private var scope = CoroutineScope(Dispatchers.Main) + Job()
     private val binder = MusicBinder()
 
@@ -223,6 +214,8 @@ class MusicService : MediaLibraryService(),
 
     private var currentQueue: Queue = EmptyQueue
     var queueTitle: String? = null
+    private val _isLoadingMore = MutableStateFlow(false)
+    val isLoadingMore = _isLoadingMore.asStateFlow()
 
     // Shuffle order restored from disk, consumed once by onShuffleModeEnabledChanged so that
     // restoring a shuffled queue does not regenerate a fresh random order.
@@ -230,9 +223,14 @@ class MusicService : MediaLibraryService(),
 
     private var consecutivePlaybackErr = 0
 
-    // Media ids already self-healed after a cache position-out-of-range error, so a persistently
-    // failing item can't loop (clear cached resource -> retry -> fail -> clear ...).
-    private val cacheRecoveredMediaIds = mutableSetOf<String>()
+    // Per-item retry budget shared by every automatic recovery in onPlayerError.
+    private var consecutiveRetryCount = 0
+    private var retryMediaId: String? = null
+    private var retryJob: Job? = null
+    private val maxRetryAttempts = 2
+
+    private val _finalPlaybackError = MutableStateFlow<PlaybackException?>(null)
+    val finalPlaybackError = _finalPlaybackError.asStateFlow()
 
     val currentMediaMetadata = MutableStateFlow<MediaMetadata?>(null)
     private val currentSong = currentMediaMetadata.flatMapLatest { mediaMetadata ->
@@ -299,8 +297,6 @@ class MusicService : MediaLibraryService(),
     // dataStore.get() delegate is a blocking runBlocking(Dispatchers.IO) DataStore read.
     private val pauseListenHistory =
         MutableStateFlow(dataStore.get(PauseListenHistoryKey, false))
-    private val addPlayedSongsToHistory =
-        MutableStateFlow(dataStore.get(AddingPlayedSongsToYTMHistoryKey, true))
 
     val isMuted = MutableStateFlow(false)
 
@@ -445,7 +441,7 @@ class MusicService : MediaLibraryService(),
                     }
                 }
 
-                if (addPlayedSongsToHistory.value && !isLocal && songId !in offlinePlaybackIds) {
+                if (!pauseListenHistory.value && !isLocal && songId !in offlinePlaybackIds) {
                     withContext(Dispatchers.IO) {
                         registerYouTubeHistory(songId)
                     }
@@ -499,6 +495,10 @@ class MusicService : MediaLibraryService(),
     // resolver on media3's loader thread, hence ConcurrentHashMap rather than HashMap.
     private val resolvedStreamUrls = ConcurrentHashMap<String, Pair<String, Long>>()
 
+    // The client that produced each resolved stream URL, so a CDN rejection can exclude it from
+    // the next resolution.
+    private val resolvedStreamClients = ConcurrentHashMap<String, String>()
+
     // Keyed by media id, invalidated per song on media item transition.
     private val playbackSources = ConcurrentHashMap<String, PlaybackSource>()
 
@@ -542,11 +542,17 @@ class MusicService : MediaLibraryService(),
                         }
                     }
                 }
+
                 Intent.ACTION_SCREEN_ON -> {
                     if (player.isPlaying) {
                         scope.launch {
                             currentSong.value?.let { song ->
-                                discordRpc?.updateSong(song, player.currentPosition, player.playbackParameters.speed, dataStore.get(DiscordUseDetailsKey, false))
+                                discordRpc?.updateSong(
+                                    song,
+                                    player.currentPosition,
+                                    player.playbackParameters.speed,
+                                    dataStore.get(DiscordUseDetailsKey, false)
+                                )
                             }
                         }
                     }
@@ -727,7 +733,12 @@ class MusicService : MediaLibraryService(),
                         val mediaId = player.currentMetadata?.id
                         if (mediaId != null) {
                             database.song(mediaId).first()?.let { song ->
-                                discordRpc?.updateSong(song, player.currentPosition, player.playbackParameters.speed, dataStore.get(DiscordUseDetailsKey, false))
+                                discordRpc?.updateSong(
+                                    song,
+                                    player.currentPosition,
+                                    player.playbackParameters.speed,
+                                    dataStore.get(DiscordUseDetailsKey, false)
+                                )
                             }
                         }
                     }
@@ -735,14 +746,10 @@ class MusicService : MediaLibraryService(),
             }
 
         dataStore.data
-            .map { prefs ->
-                (prefs[PauseListenHistoryKey] ?: false) to
-                    (prefs[AddingPlayedSongsToYTMHistoryKey] ?: true)
-            }
+            .map { prefs -> prefs[PauseListenHistoryKey] ?: false }
             .distinctUntilChanged()
-            .collect(scope) { (pauseHistory, addToHistory) ->
+            .collect(scope) { pauseHistory ->
                 pauseListenHistory.value = pauseHistory
-                addPlayedSongsToHistory.value = addToHistory
             }
 
         dataStore.data
@@ -880,23 +887,6 @@ class MusicService : MediaLibraryService(),
 
         if (!ensureStartedAsForegroundOrStop()) {
             return
-        }
-
-        scope.launch {
-            dataStore.data
-                .map { prefs ->
-                    buildSet {
-                        if (prefs[StreamSourceWebRemixKey] == false) add("WEB_REMIX")
-                        if (prefs[StreamSourceTVHTML5Key] == false) add("TVHTML5")
-                        if (prefs[StreamSourceAndroidVRKey] == false) add("ANDROID_VR")
-                        if (prefs[StreamSourceIOSKey] != true) add("IOS")
-                        if (prefs[StreamSourceVisionOSKey] == false) add("VISIONOS")
-                        if (prefs[StreamSourceWebCreatorKey] == false) add("WEB_CREATOR")
-                        if (prefs[StreamSourceAndroidCreatorKey] != true) add("ANDROID_CREATOR")
-                    }
-                }
-                .distinctUntilChanged()
-                .collect { YTPlayerUtils.disabledStreamClients = it }
         }
     }
 
@@ -1050,7 +1040,7 @@ class MusicService : MediaLibraryService(),
 
     private suspend fun recoverSong(
         mediaId: String,
-        playbackData: YTPlayerUtils.PlaybackData? = null
+        playbackData: InnerTubeXPlayer.PlaybackData? = null,
     ) {
         // The resolver calls this on every fast-path resolution and can re-enter it many times
         // while one song loads, with no per-mediaId bookkeeping of its own. Without this guard a
@@ -1066,8 +1056,15 @@ class MusicService : MediaLibraryService(),
             // It fires only when both are -1, and playbackData (streaming path) covers the rest.
             val duration = song?.song?.duration?.takeIf { it != -1 }
                 ?: mediaMetadata.duration.takeIf { it != -1 }
-                ?: (playbackData?.videoDetails ?: YTPlayerUtils.playerResponseForMetadata(mediaId)
-                    .getOrNull()?.videoDetails)?.lengthSeconds?.toInt()
+                ?: (playbackData?.videoDetails ?: playerResponseForPlayback(
+                    videoId = mediaId,
+                    audioQuality = audioQuality,
+                    connectivityManager = connectivityManager,
+                    contentHints = ContentHints(
+                        isExplicit = database.songEntity(mediaId)?.explicit,
+                        isUploaded = null,
+                    ),
+                ).getOrNull()?.videoDetails)?.lengthSeconds?.toInt()
                 ?: -1
             database.query {
                 if (song == null) insert(mediaMetadata.copy(duration = duration))
@@ -1187,7 +1184,7 @@ class MusicService : MediaLibraryService(),
                 YouTubeQueue(
                     title = currentMediaMetadata.title,
                     endpoint = WatchEndpoint(videoId = currentMediaMetadata.id),
-                    context = context
+                    context = this@MusicService
                 )
             val initialStatus = radioQueue.getInitialStatus()
             if (initialStatus.title != null) {
@@ -1335,10 +1332,13 @@ class MusicService : MediaLibraryService(),
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         super.onMediaItemTransition(mediaItem, reason)
 
+        retryJob?.cancel()
+        consecutiveRetryCount = 0
+        retryMediaId = null
+        _finalPlaybackError.value = null
+
         if (!isCrossfading) {
             trackedSongs.clear()
-            // Allow a fresh cache self-heal attempt for the newly selected track.
-            cacheRecoveredMediaIds.clear()
         }
 
         // Re-read this song's DB facts and start resolving its stream URL ahead of the loader
@@ -1436,17 +1436,30 @@ class MusicService : MediaLibraryService(),
         if (events.containsAny(EVENT_TIMELINE_CHANGED, EVENT_POSITION_DISCONTINUITY)) {
             currentMediaMetadata.value = player.currentMetadata
         }
-        if (!player.isPlaying && !events.containsAny(EVENT_POSITION_DISCONTINUITY, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-                scope.launch {
-                    discordRpc?.close()
-                }
+        if (!player.isPlaying && !events.containsAny(
+                EVENT_POSITION_DISCONTINUITY,
+                Player.EVENT_MEDIA_ITEM_TRANSITION
+            )
+        ) {
+            scope.launch {
+                discordRpc?.close()
+            }
         }
-        if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED) && player.isPlaying) {
+        if (events.containsAny(
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_IS_PLAYING_CHANGED
+            ) && player.isPlaying
+        ) {
             val mediaId = player.currentMetadata?.id
             if (mediaId != null) {
                 scope.launch {
                     database.song(mediaId).first()?.let { song ->
-                        discordRpc?.updateSong(song, player.currentPosition, player.playbackParameters.speed, dataStore.get(DiscordUseDetailsKey, false))
+                        discordRpc?.updateSong(
+                            song,
+                            player.currentPosition,
+                            player.playbackParameters.speed,
+                            dataStore.get(DiscordUseDetailsKey, false)
+                        )
                     }
                 }
             }
@@ -1462,13 +1475,17 @@ class MusicService : MediaLibraryService(),
                 delay(1000.milliseconds)
                 if (player.playWhenReady && player.playbackState == Player.STATE_READY) {
                     currentSong.value?.let { song ->
-                        discordRpc?.updateSong(song, player.currentPosition, playbackParameters.speed, dataStore.get(DiscordUseDetailsKey, false))
+                        discordRpc?.updateSong(
+                            song,
+                            player.currentPosition,
+                            playbackParameters.speed,
+                            dataStore.get(DiscordUseDetailsKey, false)
+                        )
                     }
                 }
             }
         }
     }
-
 
 
     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -1501,25 +1518,94 @@ class MusicService : MediaLibraryService(),
         }
     }
 
+    /**
+     * The service is the only place that retries a failed item automatically. Every recovery
+     * (stale cache entry, CDN 403 client fallback, plain transient failure) consumes the same
+     * per-item budget of [maxRetryAttempts] prepare() calls, so a persistently failing item can
+     * neither loop nor be prepared twice. Once the budget is spent the error is either skipped
+     * past (auto-skip) or surfaced through [finalPlaybackError]; nothing retries after that until
+     * the user acts (retry button, navigation).
+     */
     override fun onPlayerError(error: PlaybackException) {
-        if (error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE &&
-            recoverFromStaleCache(error)
-        ) {
+        val currentId = player.currentMediaItem?.mediaId
+
+        // A new item, or an error that arrives while the previous failure is still surfaced
+        // (the user retried by hand), starts with a fresh budget.
+        if (currentId != retryMediaId || _finalPlaybackError.value != null) {
+            retryMediaId = currentId
+            consecutiveRetryCount = 0
+            _finalPlaybackError.value = null
+        }
+
+        if (currentId != null && consecutiveRetryCount < maxRetryAttempts) {
+            consecutiveRetryCount++
+            Timber.tag(TAG).w(
+                "Playback error (attempt $consecutiveRetryCount/$maxRetryAttempts) for $currentId: " +
+                    "${error.errorCodeName} ${error.message}"
+            )
+            scheduleRetry(currentId, error)
             return
         }
-        val mediaId = player.currentMediaItem?.mediaId
-        if (mediaId != null && error.hasHttpStatus(403)) {
-            Timber.tag(TAG).i("CDN 403 for $mediaId — marking WEB_REMIX failed to force fallback clients")
-            YTPlayerUtils.markWebRemixFailed(mediaId)
-        }
+
+        Timber.tag(TAG).e(error, "Playback failed after $maxRetryAttempts attempts for $currentId")
+        retryJob?.cancel()
+
         if (dataStore.get(AutoSkipNextOnErrorKey, false) &&
             isInternetAvailable(this) &&
             player.hasNextMediaItem()
         ) {
+            consecutiveRetryCount = 0
+            retryMediaId = null
             player.seekToNext()
             player.prepare()
             player.playWhenReady = true
             discordUpdateJob?.cancel()
+        } else {
+            _finalPlaybackError.value = error
+        }
+    }
+
+    /**
+     * Applies the remedy that matches [error] and then prepares the player once, keeping the
+     * queue order and position. Replaces any retry that is still pending.
+     *
+     * - A cache entry with a wrong content length (position out of range) is dropped so it is
+     *   rebuilt from scratch. The bad length is persisted in the SimpleCache database under
+     *   filesDir, so neither a restart nor Android's "clear cache" would remove it.
+     * - A CDN 403 marks the stream client as failed so the next resolution falls back to another.
+     * - Anything else is retried after a short delay.
+     */
+    private fun scheduleRetry(mediaId: String, error: PlaybackException) {
+        retryJob?.cancel()
+        val staleCache = error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE
+        if (error.hasHttpStatus(403)) {
+            Timber.tag(TAG).i("CDN 403 for $mediaId — marking the stream client failed to force a fallback client")
+            resolvedStreamClients.remove(mediaId)?.let { InnerTubeXPlayer.markStreamClientFailed(mediaId, it) }
+            resolvedStreamUrls.remove(mediaId)
+        }
+        val index = player.currentMediaItemIndex
+        val positionMs = player.currentPosition
+        retryJob = scope.launch {
+            if (staleCache) {
+                Timber.tag(TAG).w("Stale cache content length for $mediaId at ${positionMs}ms — clearing cached resource")
+                withContext(Dispatchers.IO) {
+                    runCatching { playerCache.removeResource(mediaId) }
+                        .onFailure { Timber.tag(TAG).w(it, "playerCache.removeResource($mediaId) failed") }
+                    runCatching { downloadCache.removeResource(mediaId) }
+                        .onFailure { Timber.tag(TAG).w(it, "downloadCache.removeResource($mediaId) failed") }
+                }
+            } else {
+                delay(500.milliseconds)
+            }
+            // Skip when the item changed or something else (the user) already prepared the player.
+            if (isActive &&
+                player.currentMediaItem?.mediaId == mediaId &&
+                player.playbackState == STATE_IDLE
+            ) {
+                if (staleCache) player.seekTo(index, positionMs)
+                player.prepare()
+                if (player.playWhenReady) player.play()
+            }
         }
     }
 
@@ -1532,48 +1618,6 @@ class MusicService : MediaLibraryService(),
             cause = cause.cause
         }
         return false
-    }
-
-    /**
-     * A media cache can record a content length for a song that is shorter than the song itself
-     * (e.g. after a truncated write), after which media3's CacheDataSource.open() throws
-     * ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE for every request/seek past that point — instantly
-     * and without touching the network. The bad length is persisted in the SimpleCache database
-     * under filesDir, so neither an app restart nor Android's "clear cache" removes it.
-     *
-     * The only fix is to drop the cached resource for the affected song so the entry (and its wrong
-     * content length) is rebuilt from scratch. Returns true when a retry was scheduled.
-     */
-    private fun recoverFromStaleCache(error: PlaybackException): Boolean {
-        val mediaItem = player.currentMediaItem ?: return false
-        val mediaId = mediaItem.mediaId
-        if (!cacheRecoveredMediaIds.add(mediaId)) {
-            Timber.tag(TAG).w(
-                "Stale cache (${error.errorCodeName}) recurred for $mediaId after recovery; not retrying again"
-            )
-            return false
-        }
-        val index = player.currentMediaItemIndex
-        val positionMs = player.currentPosition
-        val playWhenReady = player.playWhenReady
-        Timber.tag(TAG).w(
-            "Stale cache content length for $mediaId at ${positionMs}ms — " +
-                "clearing cached resource and retrying"
-        )
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { playerCache.removeResource(mediaId) }
-                    .onFailure { Timber.tag(TAG).w(it, "playerCache.removeResource($mediaId) failed") }
-                runCatching { downloadCache.removeResource(mediaId) }
-                    .onFailure { Timber.tag(TAG).w(it, "downloadCache.removeResource($mediaId) failed") }
-            }
-            if (isActive) {
-                player.seekTo(index, positionMs)
-                player.prepare()
-                player.playWhenReady = playWhenReady
-            }
-        }
-        return true
     }
 
     private fun createCacheDataSource(): CacheDataSource.Factory =
@@ -1710,7 +1754,7 @@ class MusicService : MediaLibraryService(),
      * thread; this blocking fallback only runs when the prewarm has not landed yet.
      *
      * Note there is deliberately no HEAD/validate round trip here: the URL comes from a
-     * successful `/player` response, which [YTPlayerUtils.playerResponseForPlayback] has already
+     * successful `/player` response, which [playerResponseForPlayback] has already
      * validated internally, and re-probing it blocked buffer refill for up to its 5s+5s timeouts.
      */
     private fun resolveStreamUrl(mediaId: String): String {
@@ -1743,8 +1787,8 @@ class MusicService : MediaLibraryService(),
      */
     private fun fetchAndCacheStreamUrl(mediaId: String): String {
         val playbackData = runBlocking(Dispatchers.IO) {
-            YTPlayerUtils.playerResponseForPlayback(
-                mediaId,
+            playerResponseForPlayback(
+                videoId = mediaId,
                 audioQuality = audioQuality,
                 connectivityManager = connectivityManager,
             )
@@ -1794,6 +1838,7 @@ class MusicService : MediaLibraryService(),
         scope.launch(Dispatchers.IO) { recoverSong(mediaId, playbackData) }
 
         val streamUrl = playbackData.streamUrl
+        playbackData.streamClient?.let { resolvedStreamClients[mediaId] = it }
         resolvedStreamUrls[mediaId] =
             streamUrl to System.currentTimeMillis() + (playbackData.streamExpiresInSeconds * 1000L)
         playbackData.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.let {
@@ -1918,7 +1963,7 @@ class MusicService : MediaLibraryService(),
                 }
             }
         }
-        if (playbackStats.totalPlayTimeMs >= 30000 && addPlayedSongsToHistory.value) {
+        if (playbackStats.totalPlayTimeMs >= 30000 && !pauseListenHistory.value) {
             scope.launch(Dispatchers.IO) {
                 registerYouTubeHistory(mediaItem.mediaId)
             }
@@ -2294,7 +2339,8 @@ class MusicService : MediaLibraryService(),
             )
             true
         } catch (e: ForegroundServiceStartNotAllowedException) {
-            Timber.tag(TAG).w(e, "Foreground service start not allowed; stopping service to avoid ANR")
+            Timber.tag(TAG)
+                .w(e, "Foreground service start not allowed; stopping service to avoid ANR")
             stopSelf()
             false
         } catch (e: Exception) {
@@ -2322,6 +2368,34 @@ class MusicService : MediaLibraryService(),
         if (nextIndex == C.INDEX_UNSET) return false
         val next = player.getMediaItemAt(nextIndex).mediaMetadata
         return current.albumTitle != null && current.albumTitle == next.albumTitle
+    }
+
+    fun loadMoreQueue() {
+        if (_isLoadingMore.value) return
+        if (!dataStore.get(AutoLoadMoreKey, true)) return
+        if (!currentQueue.hasNextPage()) return
+
+        _isLoadingMore.value = true
+        scope.launch(SilentHandler) {
+            try {
+                val mediaItems =
+                    currentQueue.nextPage().filterExplicit(dataStore.get(HideExplicitKey, false))
+                if (player.playbackState != STATE_IDLE && mediaItems.isNotEmpty()) {
+                    player.addMediaItems(mediaItems.drop(1))
+                }
+            } finally {
+                _isLoadingMore.value = false
+            }
+        }
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        super.onIsPlayingChanged(isPlaying)
+        if (isPlaying) {
+            consecutiveRetryCount = 0
+            retryMediaId = null
+            _finalPlaybackError.value = null
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = mediaSession

@@ -210,6 +210,9 @@ class MainActivity : ComponentActivity() {
     lateinit var syncUtils: SyncUtils
 
     @Inject
+    lateinit var cachedSongsRepository: com.maloy.muzza.utils.CachedSongsRepository
+
+    @Inject
     lateinit var listenTogetherManager: com.maloy.muzza.listentogether.ListenTogetherManager
 
     private var playerConnection by mutableStateOf<PlayerConnection?>(null)
@@ -768,6 +771,7 @@ class MainActivity : ComponentActivity() {
                         LocalPlayerConnection provides playerConnection,
                         LocalPlayerAwareWindowInsets provides playerAwareWindowInsets,
                         LocalDownloadUtil provides downloadUtil,
+                        LocalCachedSongs provides cachedSongsRepository,
                         LocalShimmerTheme provides ShimmerTheme,
                         LocalSyncUtils provides syncUtils,
                         LocalSnackbarHostState provides snackbarHostState,
@@ -931,6 +935,21 @@ class MainActivity : ComponentActivity() {
                                                 onClick = {
                                                     showOptionsDropdown = false
                                                     navController.navigate("stats")
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                leadingIcon = {
+                                                    Icon(
+                                                        painterResource(R.drawable.group),
+                                                        contentDescription = null
+                                                    )
+                                                },
+                                                text = {
+                                                    Text(stringResource(R.string.listen_together))
+                                                },
+                                                onClick = {
+                                                    showOptionsDropdown = false
+                                                    navController.navigate("settings/account/listen_together")
                                                 }
                                             )
                                             DropdownMenuItem(
@@ -1306,6 +1325,7 @@ val LocalPlayerConnection =
     staticCompositionLocalOf<PlayerConnection?> { error("No PlayerConnection provided") }
 val LocalPlayerAwareWindowInsets =
     compositionLocalOf<WindowInsets> { error("No WindowInsets provided") }
+val LocalCachedSongs = staticCompositionLocalOf<com.maloy.muzza.utils.CachedSongsRepository> { error("No CachedSongsRepository provided") }
 val LocalDownloadUtil = staticCompositionLocalOf<DownloadUtil> { error("No DownloadUtil provided") }
 val LocalSyncUtils = staticCompositionLocalOf<SyncUtils> { error("No SyncUtils provided") }
 val LocalSnackbarHostState =

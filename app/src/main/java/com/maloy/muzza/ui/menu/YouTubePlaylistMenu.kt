@@ -1,7 +1,6 @@
 package com.maloy.muzza.ui.menu
 
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -54,7 +53,6 @@ import androidx.core.net.toUri
 import androidx.navigation.NavController
 import com.maloy.muzza.extensions.toMediaItemWithPlaylist
 import com.maloy.muzza.playback.queues.ListQueue
-import com.maloy.muzza.playback.queues.ListQueuePlaylist
 import com.maloy.muzza.playback.queues.YouTubePlaylistRadio
 import kotlinx.coroutines.withContext
 
@@ -75,6 +73,7 @@ fun YouTubePlaylistMenu(
     val dbPlaylist by database.playlistByBrowseId(playlist.id).collectAsState(initial = null)
 
     val isMixPlaylist = playlist.id.startsWith("RDTMAK5uy")
+    val isYouTubePlaylist = playlist.id.startsWith("RDCLAK5uy")
     
     var showChoosePlaylistDialog by rememberSaveable {
         mutableStateOf(false)
@@ -212,13 +211,25 @@ fun YouTubePlaylistMenu(
                         if (playlistPlaying && isPlaying) {
                             playerConnection.togglePlayPause()
                         } else {
-                            val listQueuePlaylist = ListQueuePlaylist(
-                                playlistId = playlist.id,
-                                playlistTitle = playlist.title,
-                                coroutineScope = coroutineScope,
-                                playerConnection = playerConnection
-                            )
-                            listQueuePlaylist.play()
+                            coroutineScope.launch {
+                                songs.ifEmpty {
+                                    withContext(Dispatchers.IO) {
+                                        YouTube.playlist(playlist.id).completed()
+                                            .getOrNull()?.songs.orEmpty()
+                                    }
+                                }.let { songs ->
+                                    playerConnection.playQueue(
+                                        ListQueue(
+                                            title = playlist.title,
+                                            items = songs.map {
+                                                it.toMediaItemWithPlaylist(
+                                                    playlist.id
+                                                )
+                                            }
+                                        )
+                                    )
+                                }
+                            }
                             onDismiss()
                         }
                     }
@@ -253,13 +264,25 @@ fun YouTubePlaylistMenu(
                         if (playlistPlaying && isPlaying) {
                             playerConnection.togglePlayPause()
                         } else {
-                            val listQueuePlaylist = ListQueuePlaylist(
-                                playlistId = playlist.id,
-                                playlistTitle = playlist.title,
-                                coroutineScope = coroutineScope,
-                                playerConnection = playerConnection
-                            )
-                            listQueuePlaylist.play()
+                            coroutineScope.launch {
+                                songs.ifEmpty {
+                                    withContext(Dispatchers.IO) {
+                                        YouTube.playlist(playlist.id).completed()
+                                            .getOrNull()?.songs.orEmpty()
+                                    }
+                                }.let { songs ->
+                                    playerConnection.playQueue(
+                                        ListQueue(
+                                            title = playlist.title,
+                                            items = songs.map {
+                                                it.toMediaItemWithPlaylist(
+                                                    playlist.id
+                                                )
+                                            }
+                                        )
+                                    )
+                                }
+                            }
                             onDismiss()
                         }
                     }
@@ -290,13 +313,26 @@ fun YouTubePlaylistMenu(
                     )
                     .clip(RoundedCornerShape(8.dp))
                     .clickable {
-                        val listQueuePlaylist = ListQueuePlaylist(
-                            playlistId = playlist.id,
-                            playlistTitle = playlist.title,
-                            coroutineScope = coroutineScope,
-                            playerConnection = playerConnection
-                        )
-                        listQueuePlaylist.playShuffled()
+                        coroutineScope.launch {
+                            songs.ifEmpty {
+                                withContext(Dispatchers.IO) {
+                                    YouTube.playlist(playlist.id).completed()
+                                        .getOrNull()?.songs.orEmpty()
+                                }
+                            }.let { songs ->
+                                playerConnection.playQueue(
+                                    ListQueue(
+                                        title = playlist.title,
+                                        items = songs.shuffled()
+                                            .map {
+                                                it.toMediaItemWithPlaylist(
+                                                    playlist.id
+                                                )
+                                            }
+                                    )
+                                )
+                            }
+                        }
                         onDismiss()
                     }
                     .padding(12.dp),
@@ -362,13 +398,26 @@ fun YouTubePlaylistMenu(
                     )
                     .clip(RoundedCornerShape(8.dp))
                     .clickable {
-                        val listQueuePlaylist = ListQueuePlaylist(
-                            playlistId = playlist.id,
-                            playlistTitle = playlist.title,
-                            coroutineScope = coroutineScope,
-                            playerConnection = playerConnection
-                        )
-                        listQueuePlaylist.playShuffled()
+                        coroutineScope.launch {
+                            songs.ifEmpty {
+                                withContext(Dispatchers.IO) {
+                                    YouTube.playlist(playlist.id).completed()
+                                        .getOrNull()?.songs.orEmpty()
+                                }
+                            }.let { songs ->
+                                playerConnection.playQueue(
+                                    ListQueue(
+                                        title = playlist.title,
+                                        items = songs.shuffled()
+                                            .map {
+                                                it.toMediaItemWithPlaylist(
+                                                    playlist.id
+                                                )
+                                            }
+                                    )
+                                )
+                            }
+                        }
                         onDismiss()
                     }
                     .padding(12.dp),
@@ -403,13 +452,26 @@ fun YouTubePlaylistMenu(
             ListMenuItem(
                 icon = R.drawable.shuffle, title = R.string.shuffle
             ) {
-                val listQueuePlaylist = ListQueuePlaylist(
-                    playlistId = playlist.id,
-                    playlistTitle = playlist.title,
-                    coroutineScope = coroutineScope,
-                    playerConnection = playerConnection
-                )
-                listQueuePlaylist.playShuffled()
+                coroutineScope.launch {
+                    songs.ifEmpty {
+                        withContext(Dispatchers.IO) {
+                            YouTube.playlist(playlist.id).completed()
+                                .getOrNull()?.songs.orEmpty()
+                        }
+                    }.let { songs ->
+                        playerConnection.playQueue(
+                            ListQueue(
+                                title = playlist.title,
+                                items = songs.shuffled()
+                                    .map {
+                                        it.toMediaItemWithPlaylist(
+                                            playlist.id
+                                        )
+                                    }
+                            )
+                        )
+                    }
+                }
                 onDismiss()
             }
             item {
@@ -419,13 +481,16 @@ fun YouTubePlaylistMenu(
         ListMenuItem(
             icon = R.drawable.playlist_play, title = R.string.play_next
         ) {
-            val listQueuePlaylist = ListQueuePlaylist(
-                playlistId = playlist.id,
-                playlistTitle = playlist.title,
-                coroutineScope = coroutineScope,
-                playerConnection = playerConnection
-            )
-            listQueuePlaylist.playNext()
+            coroutineScope.launch {
+                songs.ifEmpty {
+                    withContext(Dispatchers.IO) {
+                        YouTube.playlist(playlist.id).completed()
+                            .getOrNull()?.songs.orEmpty()
+                    }
+                }.let { songs ->
+                    playerConnection.playNext(songs.map { it.toMediaItemWithPlaylist(playlist.id) })
+                }
+            }
             onDismiss()
         }
         item {
@@ -434,13 +499,16 @@ fun YouTubePlaylistMenu(
         ListMenuItem(
             icon = R.drawable.queue_music, title = R.string.add_to_queue
         ) {
-            val listQueuePlaylist = ListQueuePlaylist(
-                playlistId = playlist.id,
-                playlistTitle = playlist.title,
-                coroutineScope = coroutineScope,
-                playerConnection = playerConnection
-            )
-            listQueuePlaylist.addToQueue()
+            coroutineScope.launch {
+                songs.ifEmpty {
+                    withContext(Dispatchers.IO) {
+                        YouTube.playlist(playlist.id).completed()
+                            .getOrNull()?.songs.orEmpty()
+                    }
+                }.let { songs ->
+                    playerConnection.addToQueue(songs.map { it.toMediaItemWithPlaylist(playlist.id)  })
+                }
+            }
             onDismiss()
         }
         item {
@@ -454,27 +522,19 @@ fun YouTubePlaylistMenu(
         item {
             HorizontalDivider()
         }
-        ListMenuItem(
-            icon = R.drawable.artist,
-            title =  R.string.view_playlist_creator
-        ) {
-            coroutineScope.launch {
-                withContext(Dispatchers.IO) {
-                    YouTube.playlist(playlist.id).completed()
-                        .getOrNull()?.playlist?.author?.id.orEmpty()
-                }.let { authorId ->
-                    if (authorId.isNotEmpty()) {
-                        navController.navigate("artist/${authorId}")
-                        onDismiss()
-                    } else {
-                        Toast.makeText(context, R.string.unknown_playlist_creator_error,Toast.LENGTH_LONG).show()
-                        onDismiss()
-                    }
+        playlist.author?.id.let { author ->
+            if (!isMixPlaylist && !isYouTubePlaylist) {
+                ListMenuItem(
+                    icon = R.drawable.artist,
+                    title = R.string.view_playlist_creator
+                ) {
+                    navController.navigate("artist/${author}")
+                    onDismiss()
+                }
+                item {
+                    HorizontalDivider()
                 }
             }
-        }
-        item {
-            HorizontalDivider()
         }
         ListMenuItem(
             icon = R.drawable.youtube_music, title = R.string.listen_youtube_music

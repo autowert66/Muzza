@@ -80,7 +80,6 @@ fun LocalSearchScreen(
     query: String,
     navController: NavController,
     onDismiss: () -> Unit,
-    isFromCache: Boolean = false,
     viewModel: LocalSearchViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -193,7 +192,6 @@ fun LocalSearchScreen(
                                                     onDismiss()
                                                     menuState.dismiss()
                                                 },
-                                                isFromCache = isFromCache
                                             )
                                         }
                                     }
@@ -232,7 +230,6 @@ fun LocalSearchScreen(
                                                     onDismiss()
                                                     menuState.dismiss()
                                                 },
-                                                isFromCache = isFromCache
                                             )
                                         }
                                     }

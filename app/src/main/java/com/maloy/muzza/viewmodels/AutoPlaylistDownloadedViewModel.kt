@@ -3,6 +3,7 @@ package com.maloy.muzza.viewmodels
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.maloy.muzza.constants.HideExplicitKey
 import com.maloy.muzza.constants.SongSortDescendingKey
 import com.maloy.muzza.constants.SongSortType
 import com.maloy.muzza.constants.SongSortTypeKey
@@ -33,13 +34,16 @@ class AutoPlaylistDownloadedViewModel @Inject constructor(
     val downloadedSongs: StateFlow<List<Song>?> = combine(
         context.dataStore.data
             .map {
-                it[SongSortTypeKey].toEnum(SongSortType.CREATE_DATE) to
-                    (it[SongSortDescendingKey] ?: true)
+                Triple(
+                    it[SongSortTypeKey].toEnum(SongSortType.CREATE_DATE),
+                    it[SongSortDescendingKey] ?: true,
+                    it[HideExplicitKey] ?: false,
+                )
             }
             .distinctUntilChanged(),
         downloadUtil.downloadedSongs
-    ) { (sortType, descending), songs ->
-        songs?.let {
+    ) { (sortType, descending, hideExplicit), songs ->
+        songs?.filter { !hideExplicit || !it.song.explicit }?.let {
             when (sortType) {
                 SongSortType.CREATE_DATE -> it
                 SongSortType.NAME -> it.sortedBy { song -> song.song.title }

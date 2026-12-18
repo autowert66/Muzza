@@ -223,7 +223,7 @@ fun AutoPlaylistLocalScreen(
     }
 
     val searchQueryStr = searchQuery.text.trim()
-    val filteredSongs = if (searchQueryStr.isEmpty()) {
+    val filteredSongs = if (!isSearching) {
         localSongs
     } else {
         localSongs.filter { song ->
@@ -616,13 +616,13 @@ fun AutoPlaylistLocalScreen(
                 },
                 actions = {
                     Checkbox(
-                        checked = selection.size == localSongs.size && selection.isNotEmpty(),
+                        checked = selection.size == filteredSongs.size && selection.isNotEmpty(),
                         onCheckedChange = {
-                            if (selection.size == localSongs.size) {
+                            if (selection.size == filteredSongs.size) {
                                 selection.clear()
                             } else {
                                 selection.clear()
-                                selection.addAll(localSongs.map { it.id })
+                                selection.addAll(filteredSongs.map { it.id })
                             }
                         }
                     )

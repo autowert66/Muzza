@@ -1,5 +1,6 @@
 package com.maloy.muzza.ui.menu
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -34,6 +35,7 @@ import com.maloy.muzza.playback.queues.ListQueue
 import com.maloy.muzza.ui.component.DownloadListMenu
 import com.maloy.muzza.ui.component.ListMenu
 import com.maloy.muzza.ui.component.ListMenuItem
+import com.maloy.muzza.utils.isInternetAvailable
 
 @Composable
 fun QueueSelectionMenu(
@@ -182,7 +184,9 @@ fun QueueSelectionMenu(
         }
         DownloadListMenu(
             state = downloadState,
-                onDownload = {
+            downloadAvailable = isInternetAvailable(context),
+            onDownload = {
+                if (isInternetAvailable(context)) {
                     selection.forEach {
                         val mediaMetadata = it.mediaItem.metadata ?: return@forEach
                         database.query {
@@ -190,7 +194,10 @@ fun QueueSelectionMenu(
                         }
                         downloadUtil.download(mediaMetadata)
                     }
-                },
+                } else {
+                    Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                }
+            },
             onRemoveDownload = {
                 selection.forEach {
                     DownloadService.sendRemoveDownload(

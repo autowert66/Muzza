@@ -1,6 +1,7 @@
 package com.maloy.muzza.ui.menu
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -69,6 +70,7 @@ import com.maloy.muzza.ui.component.ListMenuItem
 import com.maloy.muzza.ui.component.ListDialog
 import com.maloy.muzza.ui.component.ListMenuDivider
 import com.maloy.muzza.ui.component.YouTubeListItem
+import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.reportException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -434,8 +436,15 @@ fun YouTubeAlbumMenu(
         }
         DownloadListMenu(
             state = downloadState,
+            downloadAvailable = isInternetAvailable(context),
             onDownload = {
-                album?.songs?.forEach { downloadUtil.download(it) }
+                if (isInternetAvailable(context)) {
+                    album?.songs?.forEach { song ->
+                        downloadUtil.download(song)
+                    }
+                } else {
+                    Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                }
             },
             onRemoveDownload = {
                 showRemoveDownloadDialog = true

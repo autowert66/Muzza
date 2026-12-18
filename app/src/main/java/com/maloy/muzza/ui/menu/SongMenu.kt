@@ -1,6 +1,7 @@
 package com.maloy.muzza.ui.menu
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -76,6 +77,7 @@ import com.maloy.muzza.ui.component.ListMenu
 import com.maloy.muzza.ui.component.ListMenuItem
 import com.maloy.muzza.ui.component.SongListItem
 import com.maloy.muzza.ui.component.TextFieldDialog
+import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.viewmodels.CachePlaylistViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -88,7 +90,6 @@ fun SongMenu(
     playlistSong: PlaylistSong? = null,
     playlist: Playlist? = null,
     onDismiss: () -> Unit,
-    isFromCache: Boolean = false,
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current
@@ -110,6 +111,8 @@ fun SongMenu(
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
 
     val cacheViewModel = viewModel<CachePlaylistViewModel>()
+    val cachedIds by cacheViewModel.cachedIds.collectAsState()
+    val isFromCache = song.song.id in cachedIds
 
     val rotationAnimation by animateFloatAsState(
         targetValue = refetchIconDegree,
@@ -531,7 +534,7 @@ fun SongMenu(
                     title = R.string.remove_from_cache
                 ) {
                     onDismiss()
-                    cacheViewModel.removeSongFromCache(song.id)
+                    cacheViewModel.removeSongFromCache(song.song.id)
                 }
                 item {
                     HorizontalDivider()
@@ -539,8 +542,13 @@ fun SongMenu(
             }
             DownloadListMenu(
                 state = download?.state,
+                downloadAvailable = isInternetAvailable(context),
                 onDownload = {
-                    downloadUtil.download(song)
+                    if (isInternetAvailable(context)) {
+                        downloadUtil.download(song)
+                    } else {
+                        Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                    }
                 },
                 onRemoveDownload = {
                     DownloadService.sendRemoveDownload(

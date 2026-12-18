@@ -1,12 +1,17 @@
 package com.maloy.muzza.viewmodels
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.maloy.innertube.YouTube
+import com.maloy.innertube.models.filterExplicit
 import com.maloy.innertube.pages.HistoryPage
-import com.maloy.muzza.constants.HistorySource
+import com.maloy.muzza.constants.HideExplicitKey
 import com.maloy.muzza.db.MusicDatabase
+import com.maloy.muzza.utils.dataStore
+import com.maloy.muzza.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +19,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -27,11 +34,11 @@ import javax.inject.Inject
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
     val database: MusicDatabase,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val today = LocalDate.now()
     private val thisMonday = today.with(DayOfWeek.MONDAY)
     private val lastMonday = thisMonday.minusDays(7)
-    var historySource = MutableStateFlow(HistorySource.LOCAL)
     val historyPage = MutableStateFlow<HistoryPage?>(null)
 
     private val pageSize = 400
@@ -48,34 +55,43 @@ class HistoryViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
-    val events = eventLimit
-        .flatMapLatest { limit ->
-            database.events(limit).map { list -> list to (list.size >= limit) }
+    val events = combine(
+        eventLimit
+            .flatMapLatest { limit ->
+                database.events(limit).map { list -> list to (list.size >= limit) }
+            },
+        context.dataStore.data
+            .map { it[HideExplicitKey] ?: false }
+            .distinctUntilChanged()
+    ) { (allEvents, hasMore), hideExplicit ->
+        _canLoadMore.value = hasMore
+        val filtered = if (hideExplicit) {
+            allEvents.filter { !it.song.song.explicit }
+        } else {
+            allEvents
         }
-        .map { (allEvents, hasMore) ->
-            _canLoadMore.value = hasMore
-            allEvents.groupBy {
-                val date = it.event.timestamp.toLocalDate()
-                val daysAgo = ChronoUnit.DAYS.between(date, today).toInt()
-                when {
-                    daysAgo == 0 -> DateAgo.Today
-                    daysAgo == 1 -> DateAgo.Yesterday
-                    date >= thisMonday -> DateAgo.ThisWeek
-                    date >= lastMonday -> DateAgo.LastWeek
-                    else -> DateAgo.Other(date.withDayOfMonth(1))
-                }
-            }.toSortedMap(compareBy { dateAgo ->
-                when (dateAgo) {
-                    DateAgo.Today -> 0L
-                    DateAgo.Yesterday -> 1L
-                    DateAgo.ThisWeek -> 2L
-                    DateAgo.LastWeek -> 3L
-                    is DateAgo.Other -> ChronoUnit.DAYS.between(dateAgo.date, today)
-                }
-            }).mapValues { entry ->
-                entry.value.distinctBy { it.song.id }
+        filtered.groupBy {
+            val date = it.event.timestamp.toLocalDate()
+            val daysAgo = ChronoUnit.DAYS.between(date, today).toInt()
+            when {
+                daysAgo == 0 -> DateAgo.Today
+                daysAgo == 1 -> DateAgo.Yesterday
+                date >= thisMonday -> DateAgo.ThisWeek
+                date >= lastMonday -> DateAgo.LastWeek
+                else -> DateAgo.Other(date.withDayOfMonth(1))
             }
+        }.toSortedMap(compareBy { dateAgo ->
+            when (dateAgo) {
+                DateAgo.Today -> 0L
+                DateAgo.Yesterday -> 1L
+                DateAgo.ThisWeek -> 2L
+                DateAgo.LastWeek -> 3L
+                is DateAgo.Other -> ChronoUnit.DAYS.between(dateAgo.date, today)
+            }
+        }).mapValues { entry ->
+            entry.value.distinctBy { it.song.id }
         }
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
@@ -87,7 +103,7 @@ class HistoryViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             _isRefreshing.value = true
             try {
-               fetchRemoteHistory()
+                fetchRemoteHistory()
             } catch (e: Exception) {
                 e.printStackTrace()
                 _error.value = "Failed to refresh remote history"
@@ -99,7 +115,7 @@ class HistoryViewModel @Inject constructor(
 
     fun fetchRemoteHistory() {
         viewModelScope.launch(Dispatchers.IO) {
-            historyPage.value = YouTube.musicHistory().getOrNull()
+            historyPage.value = YouTube.musicHistory().getOrNull()?.filterExplicit(context.dataStore.get(HideExplicitKey, false))
         }
     }
 }

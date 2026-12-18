@@ -24,7 +24,9 @@ fun Player.togglePlayPause() {
 
 /**
  * Media3 keeps the player in STATE_IDLE after a playback error, and seeking to another position or
- * item while idle does not clear that error. Call this after a seek to clear it and start playback.
+ * item while idle does not clear that error. Call this after a user-initiated seek (or from the
+ * error retry button) to clear it and start playback. Automatic retries belong to MusicService,
+ * which owns the per-item retry budget; do not call this from effects that react to errors.
  */
 fun Player.resumeIfIdleAfterError() {
     if (playbackState == Player.STATE_IDLE) {

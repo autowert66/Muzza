@@ -23,6 +23,8 @@ import com.maloy.muzza.constants.ArtistSongSortTypeKey
 import com.maloy.muzza.constants.ArtistSortDescendingKey
 import com.maloy.muzza.constants.ArtistSortType
 import com.maloy.muzza.constants.ArtistSortTypeKey
+import com.maloy.muzza.constants.HideExplicitKey
+import com.maloy.muzza.constants.MyTopFilter
 import com.maloy.muzza.constants.PlaylistFilter
 import com.maloy.muzza.constants.PlaylistFilterKey
 import com.maloy.muzza.constants.PlaylistSortDescendingKey
@@ -42,7 +44,7 @@ import com.maloy.muzza.di.DownloadCache
 import com.maloy.muzza.di.PlayerCache
 import com.maloy.muzza.extensions.toEnum
 import com.maloy.muzza.playback.DownloadUtil
-import com.maloy.muzza.utils.CacheWatcher
+import com.maloy.muzza.utils.CachedSongsRepository
 import com.maloy.muzza.utils.SyncUtils
 import com.maloy.muzza.utils.dataStore
 import com.maloy.muzza.utils.isAlbumFullyDownloaded
@@ -70,6 +72,7 @@ import java.time.Duration
 import java.time.LocalDateTime
 import javax.inject.Inject
 import kotlin.collections.filter
+import kotlin.time.Duration.Companion.milliseconds
 
 @HiltViewModel
 class LibraryArtistsViewModel @Inject constructor(
@@ -303,16 +306,10 @@ class LibraryMixViewModel @Inject constructor(
     private val database: MusicDatabase,
     downloadUtil: DownloadUtil,
     private val syncUtils: SyncUtils,
-    private val cacheWatcher: CacheWatcher,
-    @PlayerCache private val playerCache: SimpleCache,
-    @DownloadCache private val downloadCache: SimpleCache,
+    cachedSongsRepository: CachedSongsRepository,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val _playlistInfo = MutableStateFlow<LikedMusicPlaylistFragments?>(null)
-    val cachedSongs: StateFlow<List<Song>?> = cacheWatcher.ticks
-        .map { computeCachedSongs() }
-        .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
@@ -342,40 +339,6 @@ class LibraryMixViewModel @Inject constructor(
     private val savedLikedMusicDescription = context.dataStore.data
         .map { it[likedMusicDescriptionKey] ?: "" }
         .stateIn(viewModelScope, SharingStarted.Lazily, "")
-
-    private suspend fun computeCachedSongs(): List<Song> = withContext(Dispatchers.IO) {
-        val cachedIds = playerCache.keys.toSet()
-        val downloadedIds = downloadCache.keys.toSet()
-        val pureCacheIds = cachedIds.subtract(downloadedIds)
-
-        val songs = if (pureCacheIds.isNotEmpty()) {
-            pureCacheIds.toList().chunked(SQLITE_MAX_VARIABLES).flatMap { database.getSongsByIds(it) }
-        } else {
-            emptyList()
-        }
-
-        val completeSongs = songs.filter {
-            val contentLength = it.format?.contentLength
-            contentLength != null && playerCache.isCached(it.song.id, 0, contentLength)
-        }
-
-        val now = LocalDateTime.now()
-        val withDate = completeSongs.map { song ->
-            if (song.song.dateDownload == null) {
-                song.copy(song = song.song.copy(dateDownload = now))
-            } else {
-                song
-            }
-        }
-        if (completeSongs.any { it.song.dateDownload == null }) {
-            database.query {
-                completeSongs.forEach {
-                    if (it.song.dateDownload == null) update(it.song.copy(dateDownload = now))
-                }
-            }
-        }
-        withDate.sortedByDescending { it.song.dateDownload }
-    }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -469,10 +432,28 @@ class LibraryMixViewModel @Inject constructor(
     // relation-joined song lists just to call .size on them. This lets the cards show the
     // correct numbers immediately (instead of "0 songs" until the whole list loads) and avoids
     // heavy work on every library change.
-    val likedSongsCount = database.likedSongsCount()
+    val likedSongsCount = context.dataStore.data
+        .map { it[HideExplicitKey] ?: false }
+        .distinctUntilChanged()
+        .flatMapLatest { hideExplicit ->
+            if (hideExplicit) {
+                database.likedSongCountExplicit()
+            } else {
+                database.likedSongsCount()
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    val librarySongsCount = database.librarySongsCount()
+    val librarySongsCount = context.dataStore.data
+        .map { it[HideExplicitKey] ?: false }
+        .distinctUntilChanged()
+        .flatMapLatest { hideExplicit ->
+            if (hideExplicit) {
+                database.librarySongCountExplicit()
+            } else {
+                database.librarySongsCount()
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     val localSongsCount = database.localSongsCount()
@@ -491,7 +472,32 @@ class LibraryMixViewModel @Inject constructor(
     val localSongs = database.localSongs(SongSortType.CREATE_DATE, true)
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
+    // Live view of the player cache (see CachedSongsRepository); null until first computed.
+    val cachedSongs: StateFlow<List<Song>?> = combine(
+        cachedSongsRepository.songs,
+        context.dataStore.data
+            .map { it[HideExplicitKey] ?: false }
+            .distinctUntilChanged()
+    ) { songs, hideExplicit ->
+        if (hideExplicit) songs?.filter { !it.song.explicit } else songs
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     // Shared, cached, chunked source of truth for downloaded songs (see DownloadUtil).
-    val downloadSongs = downloadUtil.downloadedSongs
-    val topSongs = database.mostPlayedSongs(0, 100)
+    val downloadSongs = combine(
+        downloadUtil.downloadedSongs,
+        context.dataStore.data
+            .map { it[HideExplicitKey] ?: false }
+            .distinctUntilChanged()
+    ) { songs, hideExplicit ->
+        if (hideExplicit) songs?.filter { !it.song.explicit } else songs
+    }
+
+    val topSongs = combine(
+        database.mostPlayedSongs(MyTopFilter.ALL_TIME.toTimeMillis(), 50),
+        context.dataStore.data
+            .map { it[HideExplicitKey] ?: false }
+            .distinctUntilChanged()
+    ) { songs, hideExplicit ->
+        if (hideExplicit) songs.filter { !it.song.explicit } else songs
+    }
 }

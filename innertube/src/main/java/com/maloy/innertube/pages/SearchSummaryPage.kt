@@ -54,15 +54,19 @@ data class SearchSummaryPage(
                                 id = it.navigationEndpoint?.browseEndpoint?.browseId
                             )
                         } ?: return null,
-                        album = subtitle.getOrNull(2)?.firstOrNull()?.takeIf { it.navigationEndpoint?.browseEndpoint != null }?.let {
-                            Album(
-                                name = it.text,
-                                id = it.navigationEndpoint?.browseEndpoint?.browseId!!
-                            )
-                        },
+                        album = renderer.menu?.menuRenderer?.items?.mapNotNull { it.menuNavigationItemRenderer }
+                            ?.firstOrNull {
+                                it.navigationEndpoint.browseEndpoint?.browseId?.startsWith("MPREb_") == true
+                            }
+                            ?.let { item ->
+                                Album(
+                                    name = "",
+                                    id = item.navigationEndpoint.browseEndpoint?.browseId ?: return null
+                                )
+                            },
                         duration = subtitle.lastOrNull()?.firstOrNull()?.text?.parseTime(),
                         thumbnail = renderer.thumbnail.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
-                        musicVideoType = null,
+                        musicVideoType = renderer.musicVideoType,
                         explicit = renderer.subtitleBadges?.find {
                             it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
                         } != null
@@ -153,12 +157,16 @@ data class SearchSummaryPage(
                                 id = it.navigationEndpoint?.browseEndpoint?.browseId
                             )
                         } ?: return null,
-                        album = listRun.getOrNull(1)?.firstOrNull()?.takeIf { it.navigationEndpoint?.browseEndpoint != null }?.let {
-                            Album(
-                                name = it.text,
-                                id = it.navigationEndpoint?.browseEndpoint?.browseId!!
-                            )
-                        },
+                        album = renderer.menu?.menuRenderer?.items?.mapNotNull { it.menuNavigationItemRenderer }
+                            ?.firstOrNull {
+                                it.navigationEndpoint.browseEndpoint?.browseId?.startsWith("MPREb_") == true
+                            }
+                            ?.let { item ->
+                                Album(
+                                    name = "",
+                                    id = item.navigationEndpoint.browseEndpoint?.browseId ?: return null
+                                )
+                            },
                         duration = secondaryLine.lastOrNull()?.firstOrNull()?.text?.parseTime(),
                         thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
                         musicVideoType = renderer.musicVideoType,
@@ -223,12 +231,12 @@ data class SearchSummaryPage(
                         title = renderer.flexColumns.firstOrNull()
                             ?.musicResponsiveListItemFlexColumnRenderer?.text?.runs
                             ?.firstOrNull()?.text ?: return null,
-                        author = secondaryLine.getOrNull(1)?.firstOrNull()?.let {
+                        author = secondaryLine.getOrNull(1)?.firstOrNull()?.let { runs ->
                             Artist(
-                                name = it.text,
-                                id = it.navigationEndpoint?.browseEndpoint?.browseId
+                                name = secondaryLine.getOrNull(1)?.joinToString(separator = "") { it.text } ?: return null,
+                                id = runs.navigationEndpoint?.browseEndpoint?.browseId
                             )
-                        } ?: return null,
+                        },
                         songCountText = null,
                         thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
                         playEndpoint = renderer.overlay?.musicItemThumbnailOverlayRenderer?.content

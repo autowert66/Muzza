@@ -1,5 +1,7 @@
 package com.maloy.muzza.ui.screens.playlist
 
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -66,6 +68,7 @@ import com.maloy.muzza.ui.menu.AutoPlaylistMenu
 import com.maloy.muzza.ui.menu.SongMenu
 import com.maloy.muzza.ui.menu.SongSelectionMenu
 import com.maloy.muzza.ui.utils.backToMain
+import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.makeTimeString
 import com.maloy.muzza.utils.rememberEnumPreference
 import com.maloy.muzza.utils.rememberPreference
@@ -244,7 +247,7 @@ fun AutoPlaylistLibraryScreen(
     }
 
     val searchQueryStr = searchQuery.text.trim()
-    val filteredSongs = if (searchQueryStr.isEmpty()) {
+    val filteredSongs = if (!isSearching) {
         librarySongs
     } else {
         librarySongs.filter { song ->
@@ -394,7 +397,13 @@ fun AutoPlaylistLibraryScreen(
                                         else -> {
                                             Button(
                                                 onClick = {
-                                                    librarySongs.forEach { downloadUtil.download(it) }
+                                                    if (isInternetAvailable(context)) {
+                                                        librarySongs.forEach { song ->
+                                                            downloadUtil.download(song)
+                                                        }
+                                                    } else {
+                                                        Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                                                    }
                                                 },
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -402,7 +411,7 @@ fun AutoPlaylistLibraryScreen(
                                                     .clip(RoundedCornerShape(12.dp))
                                             ) {
                                                 Icon(
-                                                    painter = painterResource(R.drawable.download),
+                                                    painter = painterResource(if (isInternetAvailable(context)) R.drawable.download else R.drawable.download_off),
                                                     contentDescription = null
                                                 )
                                             }
@@ -652,13 +661,13 @@ fun AutoPlaylistLibraryScreen(
                 },
                 actions = {
                     Checkbox(
-                        checked = selection.size == librarySongs.size && selection.isNotEmpty(),
+                        checked = selection.size == filteredSongs.size && selection.isNotEmpty(),
                         onCheckedChange = {
-                            if (selection.size == librarySongs.size) {
+                            if (selection.size == filteredSongs.size) {
                                 selection.clear()
                             } else {
                                 selection.clear()
-                                selection.addAll(librarySongs.map { it.id })
+                                selection.addAll(filteredSongs.map { it.id })
                             }
                         }
                     )

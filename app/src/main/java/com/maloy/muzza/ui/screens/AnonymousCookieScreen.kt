@@ -46,7 +46,7 @@ import com.maloy.muzza.constants.InnerTubeCookieKey
 import com.maloy.muzza.constants.VisitorDataKey
 import com.maloy.muzza.ui.component.IconButton
 import com.maloy.muzza.ui.utils.backToMain
-import com.maloy.muzza.utils.YTPlayerUtils
+import com.maloy.muzza.utils.InnerTubeXPlayer
 import com.maloy.muzza.utils.rememberPreference
 import com.maloy.muzza.utils.reportException
 import kotlinx.coroutines.Dispatchers
@@ -240,7 +240,7 @@ fun AnonymousCookieScreen(
 
 private suspend fun verifyAnonymousPlayback(connectivityManager: ConnectivityManager): Boolean {
     for (videoId in VERIFICATION_SONGS) {
-        val result = YTPlayerUtils.playerResponseForPlayback(
+        val result = InnerTubeXPlayer.playerResponseForPlayback(
             videoId = videoId,
             playlistId = null,
             audioQuality = AudioQuality.AUTO,

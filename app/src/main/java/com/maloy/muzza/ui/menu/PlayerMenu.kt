@@ -5,6 +5,7 @@ package com.maloy.muzza.ui.menu
 
 import android.content.Intent
 import android.media.audiofx.AudioEffect
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -86,6 +87,7 @@ import com.maloy.muzza.ui.component.ListDialog
 import com.maloy.muzza.ui.component.ListMenu
 import com.maloy.muzza.ui.component.PlayerSliderTrack
 import com.maloy.muzza.ui.component.SleepTimerListMenu
+import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.rememberEnumPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -621,11 +623,16 @@ fun PlayerMenu(
             }
             DownloadListMenu(
                 state = download?.state,
+                downloadAvailable = isInternetAvailable(context),
                 onDownload = {
-                    database.transaction {
-                        insert(mediaMetadata)
+                    if (isInternetAvailable(context)) {
+                        database.transaction {
+                            insert(mediaMetadata)
+                        }
+                        downloadUtil.download(mediaMetadata)
+                    } else {
+                        Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
                     }
-                    downloadUtil.download(mediaMetadata)
                 },
                 onRemoveDownload = {
                     DownloadService.sendRemoveDownload(

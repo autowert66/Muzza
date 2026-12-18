@@ -3,66 +3,67 @@ package com.maloy.muzza.viewmodels
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.maloy.muzza.db.MusicDatabase
-import com.maloy.muzza.db.SQLITE_MAX_VARIABLES
-import com.maloy.muzza.db.entities.Song
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.withContext
-import javax.inject.Inject
-import com.maloy.muzza.di.PlayerCache
-import com.maloy.muzza.di.DownloadCache
-import androidx.media3.datasource.cache.SimpleCache
+import com.maloy.muzza.constants.HideExplicitKey
 import com.maloy.muzza.constants.SongSortDescendingKey
 import com.maloy.muzza.constants.SongSortType
 import com.maloy.muzza.constants.SongSortTypeKey
+import com.maloy.muzza.db.entities.Song
 import com.maloy.muzza.extensions.reversed
 import com.maloy.muzza.extensions.toEnum
-import com.maloy.muzza.utils.CacheWatcher
+import com.maloy.muzza.utils.CachedSongsRepository
 import com.maloy.muzza.utils.dataStore
+import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 @HiltViewModel
 class CachePlaylistViewModel @Inject constructor(
-    private val database: MusicDatabase,
-    private val cacheWatcher: CacheWatcher,
-    @PlayerCache private val playerCache: SimpleCache,
-    @DownloadCache private val downloadCache: SimpleCache,
+    private val cachedSongsRepository: CachedSongsRepository,
     @ApplicationContext context: Context
 ) : ViewModel() {
+    /** Ids of fully cached, non-downloaded songs. */
+    val cachedIds: StateFlow<Set<String>> = cachedSongsRepository.ids
+
     val cachedSongs: StateFlow<List<Song>?> = combine(
         context.dataStore.data
             .map { preferences ->
-                Pair(
+                Triple(
                     preferences[SongSortTypeKey].toEnum(SongSortType.CREATE_DATE),
-                    (preferences[SongSortDescendingKey] ?: true)
+                    preferences[SongSortDescendingKey] ?: true,
+                    preferences[HideExplicitKey] ?: false
                 )
             }
             .distinctUntilChanged(),
-        cacheWatcher.ticks
-    ) { sort, _ -> sort }
-        .map { (sortType, descending) ->
-            computeCachedSongs().let { songs ->
-                when (sortType) {
-                    SongSortType.CREATE_DATE ->
-                        // Already ordered by download date in computeCachedSongs().
-                        songs
+        cachedSongsRepository.songs
+    ) { (sortType, descending, hideExplicit), songs ->
+        songs?.let { all ->
+            val visible = if (hideExplicit) all.filter { !it.song.explicit } else all
+            when (sortType) {
+                // The repository orders by last use, newest first.
+                SongSortType.CREATE_DATE -> visible.reversed()
 
-                    SongSortType.NAME ->
-                        songs.sortedBy { it.song.title }
+                SongSortType.NAME -> visible.sortedBy { it.song.title }
 
-                    SongSortType.ARTIST ->
-                        songs.sortedBy { song ->
-                            song.artists.joinToString(separator = "") { it.name }
-                        }
+                SongSortType.ARTIST -> visible.sortedBy { song ->
+                    song.artists.joinToString(separator = "") { it.name }
+                }
 
-                    SongSortType.PLAY_TIME ->
-                        songs.sortedBy { it.song.totalPlayTime }
-                }.reversed(!descending)
-            }
+                SongSortType.PLAY_TIME -> visible.sortedBy { it.song.totalPlayTime }
+            }.reversed(descending)
         }
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -70,41 +71,23 @@ class CachePlaylistViewModel @Inject constructor(
             initialValue = null
         )
 
-    private suspend fun computeCachedSongs(): List<Song> = withContext(Dispatchers.IO) {
-        val cachedIds = playerCache.keys.toSet()
-        val downloadedIds = downloadCache.keys.toSet()
-        val pureCacheIds = cachedIds.subtract(downloadedIds)
-
-        val songs = if (pureCacheIds.isNotEmpty()) {
-            pureCacheIds.toList().chunked(SQLITE_MAX_VARIABLES).flatMap { database.getSongsByIds(it) }
-        } else {
-            emptyList()
-        }
-
-        val completeSongs = songs.filter {
-            val contentLength = it.format?.contentLength
-            contentLength != null && playerCache.isCached(it.song.id, 0, contentLength)
-        }
-
-        val now = LocalDateTime.now()
-        val withDate = completeSongs.map { song ->
-            if (song.song.dateDownload == null) {
-                song.copy(song = song.song.copy(dateDownload = now))
-            } else {
-                song
-            }
-        }
-        if (completeSongs.any { it.song.dateDownload == null }) {
-            database.query {
-                completeSongs.forEach {
-                    if (it.song.dateDownload == null) update(it.song.copy(dateDownload = now))
-                }
-            }
-        }
-        withDate.sortedByDescending { it.song.dateDownload }
+    fun removeSongFromCache(songId: String) {
+        cachedSongsRepository.removeFromCache(songId)
     }
 
-    fun removeSongFromCache(songId: String) {
-        playerCache.removeResource(songId)
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing = _isRefreshing.asStateFlow()
+
+    /** Recomputes the cached list now; the indicator is only a short acknowledgement of the pull. */
+    fun refresh() {
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            try {
+                cachedSongsRepository.refresh()
+                delay(500)
+            } finally {
+                _isRefreshing.value = false
+            }
+        }
     }
 }

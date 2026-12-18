@@ -1,6 +1,8 @@
 package com.maloy.muzza.ui.screens.playlist
 
 import android.annotation.SuppressLint
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -122,6 +124,7 @@ import com.maloy.muzza.ui.menu.AutoPlaylistMenu
 import com.maloy.muzza.ui.menu.SongMenu
 import com.maloy.muzza.ui.menu.SongSelectionMenu
 import com.maloy.muzza.ui.utils.backToMain
+import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.makeTimeString
 import com.maloy.muzza.utils.rememberEnumPreference
 import com.maloy.muzza.utils.rememberPreference
@@ -289,7 +292,7 @@ fun AutoPlaylistDownloadedScreen(
         )
     }
     val searchQueryStr = searchQuery.text.trim()
-    val filteredSongs = if (searchQueryStr.isEmpty()) {
+    val filteredSongs = if (!isSearching) {
         songs
     } else {
         songs.filter { song ->
@@ -463,7 +466,13 @@ fun AutoPlaylistDownloadedScreen(
                                         else -> {
                                             Button(
                                                 onClick = {
-                                                    songs.forEach { downloadUtil.download(it) }
+                                                    if (isInternetAvailable(context)) {
+                                                        songs.forEach { song ->
+                                                            downloadUtil.download(song)
+                                                        }
+                                                    } else {
+                                                        Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                                                    }
                                                 },
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -471,7 +480,7 @@ fun AutoPlaylistDownloadedScreen(
                                                     .clip(RoundedCornerShape(12.dp))
                                             ) {
                                                 Icon(
-                                                    painter = painterResource(R.drawable.download),
+                                                    painter = painterResource(if(isInternetAvailable(context)) R.drawable.download else R.drawable.download_off),
                                                     contentDescription = null
                                                 )
                                             }

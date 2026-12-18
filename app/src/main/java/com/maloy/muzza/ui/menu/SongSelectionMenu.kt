@@ -1,5 +1,6 @@
 package com.maloy.muzza.ui.menu
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -9,6 +10,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ import com.maloy.muzza.playback.queues.ListQueue
 import com.maloy.muzza.ui.component.DownloadListMenu
 import com.maloy.muzza.ui.component.ListMenu
 import com.maloy.muzza.ui.component.ListMenuItem
+import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.viewmodels.CachePlaylistViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -50,7 +53,6 @@ fun SongSelectionMenu(
     onExitSelectionMode: () -> Unit,
     onRemoveFromQueue: (() -> Unit)? = null,
     onRemoveFromHistory: (() -> Unit)? = null,
-    isFromCache: Boolean = false,
     showDownloadButton: Boolean = true
 ) {
     val context = LocalContext.current
@@ -71,6 +73,8 @@ fun SongSelectionMenu(
     }
 
     val cacheViewModel = viewModel<CachePlaylistViewModel>()
+    val cachedIds by cacheViewModel.cachedIds.collectAsState()
+    val isFromCache = selection.any { it.id in cachedIds }
 
     LaunchedEffect(selection) {
         if (selection.isEmpty()) {
@@ -193,8 +197,15 @@ fun SongSelectionMenu(
         if (showDownloadButton) {
             DownloadListMenu(
                 state = downloadState,
+                downloadAvailable = isInternetAvailable(context),
                 onDownload = {
-                    selection.forEach { downloadUtil.download(it) }
+                    if (isInternetAvailable(context)) {
+                        selection.forEach { song ->
+                            downloadUtil.download(song)
+                        }
+                    } else {
+                        Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                    }
                 },
                 onRemoveDownload = {
                     selection.forEach { song ->
@@ -216,8 +227,8 @@ fun SongSelectionMenu(
                 icon = R.drawable.cached,
                 title = R.string.remove_from_cache
             ) {
-                selection.forEach { song ->
-                    onDismiss()
+                onDismiss()
+                selection.filter { it.id in cachedIds }.forEach { song ->
                     cacheViewModel.removeSongFromCache(song.id)
                 }
             }

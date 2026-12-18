@@ -1,6 +1,7 @@
 package com.maloy.muzza.ui.menu
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -64,6 +65,7 @@ import com.maloy.muzza.ui.component.ListMenu
 import com.maloy.muzza.ui.component.ListMenuItem
 import com.maloy.muzza.ui.component.ListDialog
 import com.maloy.muzza.ui.component.YouTubeListItem
+import com.maloy.muzza.utils.isInternetAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -404,12 +406,17 @@ fun YouTubeSongMenu(
         }
         DownloadListMenu(
             state = download?.state,
+            downloadAvailable = isInternetAvailable(context),
             onDownload = {
-                val mediaMetadata = song.toMediaMetadata()
-                database.transaction {
-                    insert(mediaMetadata)
+                if (isInternetAvailable(context)) {
+                    val mediaMetadata = song.toMediaMetadata()
+                    database.transaction {
+                        insert(mediaMetadata)
+                    }
+                    downloadUtil.download(mediaMetadata)
+                } else {
+                    Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
                 }
-                downloadUtil.download(mediaMetadata)
             },
             onRemoveDownload = {
                 DownloadService.sendRemoveDownload(
@@ -439,28 +446,18 @@ fun YouTubeSongMenu(
                 HorizontalDivider()
             }
         }
-        if (!song.isVideoSong) {
-            ListMenuItem(
-                icon = R.drawable.album,
-                title = R.string.view_album
-            ) {
-                coroutineScope.launch(Dispatchers.IO) {
-                    YouTube.queue(listOf(song.id))
-                        .onSuccess { updatedSongs ->
-                            updatedSongs.firstOrNull()?.let { updatedSong ->
-                                val albumId = updatedSong.album?.id
-                                if (!albumId.isNullOrEmpty()) {
-                                    withContext(Dispatchers.Main) {
-                                        navController.navigate("album/${albumId}")
-                                    }
-                                }
-                            }
-                        }
+        song.album?.id.let { albumId ->
+            if (!song.isVideoSong) {
+                ListMenuItem(
+                    icon = R.drawable.album,
+                    title = R.string.view_album
+                ) {
+                    navController.navigate("album/${albumId}")
+                    onDismiss()
                 }
-                onDismiss()
-            }
-            item {
-                HorizontalDivider()
+                item {
+                    HorizontalDivider()
+                }
             }
         }
         ListMenuItem(

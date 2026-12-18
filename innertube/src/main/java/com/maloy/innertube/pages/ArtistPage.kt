@@ -31,6 +31,7 @@ data class ArtistPage(
     val subscriberCountText: String?,
     val monthlyListenerCount: String? = null,
     val descriptionRuns: List<Run>? = null,
+    val banner: String?,
     ) {
     fun filterExplicit(enabled: Boolean) =
         if (enabled) {
@@ -142,7 +143,16 @@ data class ArtistPage(
                                 listOf(Artist(name = it.text, id = null))
                             } ?: emptyList()
                         },
-                        album = null,
+                        album = renderer.menu?.menuRenderer?.items?.mapNotNull { it.menuNavigationItemRenderer }
+                            ?.firstOrNull {
+                                it.navigationEndpoint.browseEndpoint?.browseId?.startsWith("MPREb_") == true
+                            }
+                            ?.let { item ->
+                                Album(
+                                    name = "",
+                                    id = item.navigationEndpoint.browseEndpoint?.browseId ?: return null
+                                )
+                            },
                         duration = null,
                         musicVideoType = renderer.musicVideoType,
                         thumbnail = renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl()
@@ -177,10 +187,12 @@ data class ArtistPage(
                         id = renderer.navigationEndpoint.browseEndpoint?.browseId?.removePrefix("VL")
                             ?: return null,
                         title = renderer.title.runs?.firstOrNull()?.text ?: return null,
-                        author = Artist(
-                            name = renderer.subtitle?.runs?.getOrNull(2)?.text ?: return null,
-                            id = null
-                        ),
+                        author = renderer.subtitle?.runs?.getOrNull(2)?.let { runs ->
+                            Artist(
+                                name = renderer.subtitle.runs.joinToString(separator = "") { it.text },
+                                id = runs.navigationEndpoint?.browseEndpoint?.browseId
+                            )
+                        },
                         songCountText = null,
                         thumbnail = renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl()
                             ?: return null,

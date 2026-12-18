@@ -4,6 +4,8 @@ package com.maloy.muzza.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -444,7 +446,13 @@ fun AlbumScreen(
                                     else -> {
                                         Button(
                                             onClick = {
-                                                albumWithSongs.songs.forEach { downloadUtil.download(it) }
+                                                if (isInternetAvailable(context)) {
+                                                    albumWithSongs.songs.forEach { song ->
+                                                        downloadUtil.download(song)
+                                                    }
+                                                } else {
+                                                    Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                                                }
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
@@ -453,7 +461,7 @@ fun AlbumScreen(
                                                 .background(MaterialTheme.colorScheme.background)
                                         ) {
                                             Icon(
-                                                painter = painterResource(R.drawable.download),
+                                                painter = painterResource(if (isInternetAvailable(context)) R.drawable.download else R.drawable.download_off),
                                                 contentDescription = null
                                             )
                                         }

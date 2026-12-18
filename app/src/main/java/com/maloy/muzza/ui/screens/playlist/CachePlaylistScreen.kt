@@ -1,5 +1,7 @@
 package com.maloy.muzza.ui.screens.playlist
 
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -16,6 +18,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,11 +71,14 @@ import com.maloy.muzza.ui.menu.AutoPlaylistMenu
 import com.maloy.muzza.ui.menu.SongMenu
 import com.maloy.muzza.ui.menu.SongSelectionMenu
 import com.maloy.muzza.ui.utils.backToMain
+import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.makeTimeString
 import com.maloy.muzza.utils.rememberEnumPreference
 import com.maloy.muzza.utils.rememberPreference
 import com.maloy.muzza.utils.rememberVoiceInput
 import com.maloy.muzza.viewmodels.CachePlaylistViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -85,6 +93,9 @@ fun CachePlaylistScreen(
     val menuState = LocalMenuState.current
     val playerConnection = LocalPlayerConnection.current ?: return
     val haptic = LocalHapticFeedback.current
+
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val pullRefreshState = rememberPullToRefreshState()
 
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
@@ -246,8 +257,9 @@ fun CachePlaylistScreen(
         }
     }
 
+
     val searchQueryStr = searchQuery.text.trim()
-    val filteredSongs = if (searchQueryStr.isEmpty()) {
+    val filteredSongs = if (!isSearching) {
         cachedSongs
     } else {
         cachedSongs.filter { song ->
@@ -257,8 +269,15 @@ fun CachePlaylistScreen(
         }
     }
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .pullToRefresh(
+                state = pullRefreshState,
+                isRefreshing = isRefreshing,
+                onRefresh = viewModel::refresh
+            ),
+        contentAlignment = Alignment.TopStart
     ) {
         LazyColumn(
             state = lazyListState,
@@ -398,7 +417,13 @@ fun CachePlaylistScreen(
                                         else -> {
                                             Button(
                                                 onClick = {
-                                                    cachedSongs.forEach { downloadUtil.download(it) }
+                                                    if (isInternetAvailable(context)) {
+                                                        cachedSongs.forEach { song ->
+                                                            downloadUtil.download(song)
+                                                        }
+                                                    } else {
+                                                        Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                                                    }
                                                 },
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -406,7 +431,7 @@ fun CachePlaylistScreen(
                                                     .clip(RoundedCornerShape(12.dp))
                                             ) {
                                                 Icon(
-                                                    painter = painterResource(R.drawable.download),
+                                                    painter = painterResource(if (isInternetAvailable(context)) R.drawable.download else R.drawable.download_off),
                                                     contentDescription = null
                                                 )
                                             }
@@ -563,7 +588,6 @@ fun CachePlaylistScreen(
                                                 originalSong = songWrapper,
                                                 navController = navController,
                                                 onDismiss = menuState::dismiss,
-                                                isFromCache = true,
                                             )
                                         }
                                     }) {
@@ -586,7 +610,11 @@ fun CachePlaylistScreen(
                                             playerConnection.playQueue(
                                                 ListQueue(
                                                     title = cachedPlaylist.playlist.name,
-                                                    items = cachedSongs.map { it.toMediaItemWithPlaylist(cachedPlaylist.playlist.id) },
+                                                    items = cachedSongs.map {
+                                                        it.toMediaItemWithPlaylist(
+                                                            cachedPlaylist.playlist.id
+                                                        )
+                                                    },
                                                     startIndex = cachedSongs.indexOfFirst { it.song.id == songWrapper.id }
                                                 )
                                             )
@@ -605,6 +633,15 @@ fun CachePlaylistScreen(
                     }
                 }
             }
+        }
+        if (!filteredSongs.isEmpty() && isInternetAvailable(context) && !isSearching) {
+            PullToRefreshDefaults.Indicator(
+                isRefreshing = isRefreshing,
+                state = pullRefreshState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(LocalPlayerAwareWindowInsets.current.asPaddingValues()),
+            )
         }
         LazyColumnScrollbar(
             visible = lazyChecker,
@@ -649,13 +686,13 @@ fun CachePlaylistScreen(
                 },
                 actions = {
                     Checkbox(
-                        checked = selection.size == cachedSongs.size && selection.isNotEmpty(),
+                        checked = selection.size == filteredSongs.size && selection.isNotEmpty(),
                         onCheckedChange = {
-                            if (selection.size == cachedSongs.size) {
+                            if (selection.size == filteredSongs.size) {
                                 selection.clear()
                             } else {
                                 selection.clear()
-                                selection.addAll(cachedSongs.map { it.id })
+                                selection.addAll(filteredSongs.map { it.id })
                             }
                         }
                     )
@@ -668,7 +705,6 @@ fun CachePlaylistScreen(
                                     selection = selection.mapNotNull { songId ->
                                         cachedSongs.find { it.id == songId }
                                     },
-                                    isFromCache = true,
                                     onDismiss = menuState::dismiss,
                                     onExitSelectionMode = onExitSelectionMode
                                 )

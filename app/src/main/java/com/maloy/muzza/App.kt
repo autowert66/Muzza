@@ -11,7 +11,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.request.CachePolicy
 import com.maloy.innertube.YouTube
-import com.maloy.innertube.models.YouTubeLocale
+import com.metrolist.innertubex.models.YouTubeLocale
 import com.maloy.kugou.KuGou
 import com.maloy.muzza.constants.ContentCountryKey
 import com.maloy.muzza.constants.ContentLanguageKey
@@ -29,6 +29,7 @@ import com.maloy.muzza.constants.VisitorDataKey
 import com.maloy.muzza.extensions.toEnum
 import com.maloy.muzza.extensions.toInetSocketAddress
 import com.maloy.muzza.utils.OfflineCoverInterceptor
+import com.maloy.muzza.utils.InnerTubeXPlayer
 import com.maloy.muzza.utils.cipher.CipherDeobfuscator
 import com.maloy.muzza.utils.dataStore
 import com.maloy.muzza.utils.get
@@ -58,6 +59,8 @@ class App : Application(), ImageLoaderFactory {
         // generators read CipherDeobfuscator.appContext, and without it every WEB_REMIX stream
         // resolution fails and falls back to clients YouTube rate-limits ("not a bot" checks).
         CipherDeobfuscator.initialize(this)
+
+        InnerTubeXPlayer.initialize(this)
 
         val locale = Locale.getDefault()
         val languageTag = locale.toLanguageTag().replace("-Hant", "")

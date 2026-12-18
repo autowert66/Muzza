@@ -37,6 +37,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -70,7 +72,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import coil.compose.AsyncImage
-import com.maloy.innertube.YouTube
 import com.maloy.innertube.models.AlbumItem
 import com.maloy.innertube.models.ArtistItem
 import com.maloy.innertube.models.PlaylistItem
@@ -116,6 +117,7 @@ import com.maloy.muzza.ui.component.HideOnScrollFAB
 import com.maloy.muzza.ui.component.LocalMenuState
 import com.maloy.muzza.ui.component.NavigationTitle
 import com.maloy.muzza.ui.component.NoInternetBottomSheet
+import com.maloy.muzza.ui.component.PlaylistGridItem
 import com.maloy.muzza.ui.component.RandomizeGridItem
 import com.maloy.muzza.ui.component.SongGridItem
 import com.maloy.muzza.ui.component.SongListItem
@@ -127,6 +129,7 @@ import com.maloy.muzza.ui.component.shimmer.ShimmerHost
 import com.maloy.muzza.ui.component.shimmer.TextPlaceholder
 import com.maloy.muzza.ui.menu.AlbumMenu
 import com.maloy.muzza.ui.menu.ArtistMenu
+import com.maloy.muzza.ui.menu.PlaylistMenu
 import com.maloy.muzza.ui.menu.SongMenu
 import com.maloy.muzza.ui.menu.YouTubeAlbumMenu
 import com.maloy.muzza.ui.menu.YouTubeArtistMenu
@@ -136,12 +139,9 @@ import com.maloy.muzza.ui.utils.SnapLayoutInfoProvider
 import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.rememberPreference
 import com.maloy.muzza.viewmodels.HomeViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Calendar
 import kotlin.math.min
-import kotlin.random.Random
 
 @SuppressLint("SuspiciousIndentation")
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -318,7 +318,36 @@ fun HomeScreen(
                     ),
             )
 
-            is Playlist -> {}
+            is Playlist -> {
+                PlaylistGridItem(
+                    playlist = it,
+                    thumbnail = Icons.AutoMirrored.Rounded.QueueMusic,
+                    isActive = it.id == mediaMetadata?.playlist?.id,
+                    isPlaying = isPlaying,
+                    coroutineScope = coroutineScope,
+                    navController = navController,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = {
+                                navController.navigate("local_playlist/${it.id}")
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(
+                                    HapticFeedbackType.LongPress,
+                                )
+                                menuState.show {
+                                    PlaylistMenu(
+                                        playlist = it,
+                                        navController = navController,
+                                        coroutineScope = scope,
+                                        onDismiss = menuState::dismiss
+                                    )
+                                }
+                            }
+                        )
+                )
+            }
         }
     }
 
@@ -342,19 +371,7 @@ fun HomeScreen(
                         when (item) {
                             is SongItem -> {
                                 if (!item.isVideoSong) {
-                                    coroutineScope.launch(Dispatchers.IO) {
-                                        YouTube.queue(listOf(item.id))
-                                            .onSuccess { updatedSongs ->
-                                                updatedSongs.firstOrNull()?.let { updatedSong ->
-                                                    val albumId = updatedSong.album?.id
-                                                    if (!albumId.isNullOrEmpty()) {
-                                                        withContext(Dispatchers.Main) {
-                                                            navController.navigate("album/${albumId}")
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                    }
+                                    navController.navigate("album/${item.album?.id}")
                                 } else {
                                     if (mediaMetadata?.id == item.id) {
                                         playerConnection.togglePlayPause()
@@ -655,7 +672,9 @@ fun HomeScreen(
                                                                                     )
                                                                                 }
 
-                                                                                else -> {}
+                                                                                is PlaylistItem -> {
+                                                                                    navController.navigate("online_playlist/${randomItem.id}")
+                                                                                }
                                                                             }
                                                                         }
                                                                     }
@@ -674,13 +693,11 @@ fun HomeScreen(
                                                 ) {
                                                     SpeedDialGridItem(
                                                         item = item,
-                                                        videoThumbnailSize = when (item) {
-                                                            is SongItem -> item.isVideoSong
-                                                            else -> false
-                                                        },
+                                                        videoThumbnailSize = false,
                                                         isActive =
                                                             item.id in listOf(
                                                                 mediaMetadata?.album?.id,
+                                                                mediaMetadata?.playlist?.id,
                                                                 mediaMetadata?.id
                                                             ),
                                                         isPlaying = isPlaying,
@@ -715,13 +732,15 @@ fun HomeScreen(
                                                                             )
                                                                         }
 
+                                                                        is PlaylistItem -> {
+                                                                            navController.navigate("online_playlist/${item.id}")
+                                                                        }
+
                                                                         is ArtistItem -> {
                                                                             navController.navigate(
                                                                                 "artist/${item.id}"
                                                                             )
                                                                         }
-
-                                                                        else -> {}
                                                                     }
                                                                 }, onLongClick = {
                                                                     haptic.performHapticFeedback(
@@ -752,7 +771,14 @@ fun HomeScreen(
                                                                                 )
                                                                             }
 
-                                                                            else -> {}
+                                                                            is PlaylistItem -> {
+                                                                                YouTubePlaylistMenu(
+                                                                                    playlist = item,
+                                                                                    coroutineScope = scope,
+                                                                                    navController = navController,
+                                                                                    onDismiss = menuState::dismiss
+                                                                                )
+                                                                            }
                                                                         }
                                                                     }
                                                                 })
@@ -1054,11 +1080,14 @@ fun HomeScreen(
 
             homePage?.sections?.forEach { section ->
                 val hasOnlyVideos = section.items.all { it is SongItem && it.isVideoSong }
-                val isYouTubePlaylists = section.items.all { it is PlaylistItem && it.id.startsWith("RDCLAK5") }
-                val isNewReleaseAlbums = section.endpoint?.browseId?.startsWith("FEmusic_new_releases")
+                val isYouTubePlaylists =
+                    section.items.all { it is PlaylistItem && it.id.startsWith("RDCLAK5") }
+                val isNewReleaseAlbums =
+                    section.endpoint?.browseId?.startsWith("FEmusic_new_releases")
                 val isMixesForYou = section.endpoint?.browseId?.startsWith("FEmusic_mixed_for_you")
                 val isCharts = section.endpoint?.browseId?.startsWith("FEmusic_charts")
                 val isLibrary = section.endpoint?.browseId?.startsWith("FEmusic_library")
+                val isListenAgain = section.endpoint?.browseId?.startsWith("FEmusic_listen_again")
                 item {
                     NavigationTitle(
                         title = section.title,
@@ -1083,13 +1112,46 @@ fun HomeScreen(
                         onClick = section.endpoint?.let { endpoint ->
                             {
                                 when {
-                                    endpoint.params != null && (endpoint.isArtistEndpoint || endpoint.isProfile) -> navController.navigate("artist/${endpoint.browseId}")
-                                    endpoint.params != null && (isNewReleaseAlbums == true) -> navController.navigate("new_release")
-                                    endpoint.params != null && (isLibrary == true) -> navController.navigate("library")
-                                    endpoint.params != null && (isMixesForYou == true || isCharts == true) -> navController.navigate("browse/${endpoint.browseId}?params=${endpoint.params}?title=${section.title}")
-                                    endpoint.params != null && (isYouTubePlaylists) -> navController.navigate("mood_and_genres")
-                                    else ->  navController.navigate("youtube_browse/${endpoint.browseId}?params=${endpoint.params}")
+                                    endpoint.browseId.isNotEmpty() && (endpoint.isArtistEndpoint || endpoint.isProfile) -> navController.navigate(
+                                        "artist/${endpoint.browseId}"
+                                    )
+
+                                    endpoint.params != null && (isNewReleaseAlbums == true) -> navController.navigate(
+                                        "new_release"
+                                    )
+
+                                    endpoint.params != null && (isLibrary == true) -> navController.navigate(
+                                        "library"
+                                    )
+
+                                    endpoint.params != null && (isMixesForYou == true || isCharts == true || isListenAgain == true) -> navController.navigate(
+                                        "browse/${endpoint.browseId}?params=${endpoint.params}?title=${section.title}"
+                                    )
+
+                                    endpoint.params != null && (isYouTubePlaylists) -> navController.navigate(
+                                        "mood_and_genres"
+                                    )
+
+                                    else -> navController.navigate("youtube_browse/${endpoint.browseId}?params=${endpoint.params}")
                                 }
+                            }
+                        },
+                        onPlayAllClickEnable = section.watchEndpoint != null,
+                        onPlayAllClick = {
+                            val initialSongs = section.items
+                                .filterIsInstance<SongItem>()
+                                .map { it.toMediaMetadata() }
+                            section.watchEndpoint.let { watchEndpoint ->
+                                playerConnection.playQueue(
+                                    YouTubeQueue(
+                                        title = section.title,
+                                        endpoint = WatchEndpoint(watchEndpoint?.videoId),
+                                        preloadItem = null,
+                                        initialItems = initialSongs,
+                                        context = context,
+                                        radioQueue = false
+                                    )
+                                )
                             }
                         },
                         modifier = Modifier.animateItem()
@@ -1149,20 +1211,51 @@ fun HomeScreen(
         }
 
         HideOnScrollFAB(
-            visible = !quickPicks.isNullOrEmpty() || explorePage?.newReleaseAlbums?.isNotEmpty() == true,
+            visible = speedDialItems.isNotEmpty() || explorePage?.newReleaseAlbums?.isNotEmpty() == true,
             lazyListState = lazylistState,
             icon = (R.drawable.casino),
             onClick = {
-                if (Random.nextBoolean() && !quickPicks.isNullOrEmpty()) {
-                    val song = quickPicks!!.random()
-                    playerConnection.playQueue(
-                        YouTubeQueue(
-                            title = song.song.title,
-                            endpoint = WatchEndpoint(videoId = song.id),
-                            preloadItem = song.toMediaMetadata(),
-                            context = context
-                        )
-                    )
+                if (isRandomizing) {
+                    randomizeJob?.cancel()
+                } else if (!isListenTogetherGuest) {
+                    randomizeJob =
+                        scope.launch {
+                            val randomItem =
+                                viewModel.getRandomItem()
+                            if (randomItem != null) {
+                                when (randomItem) {
+                                    is SongItem -> {
+                                        playerConnection.playQueue(
+                                            YouTubeQueue(
+                                                title = randomItem.title,
+                                                endpoint = randomItem.endpoint
+                                                    ?: WatchEndpoint(
+                                                        videoId = randomItem.id,
+                                                    ),
+                                                preloadItem = randomItem.toMediaMetadata(),
+                                                context = context
+                                            )
+                                        )
+                                    }
+
+                                    is AlbumItem -> {
+                                        navController.navigate(
+                                            "album/${randomItem.id}",
+                                        )
+                                    }
+
+                                    is ArtistItem -> {
+                                        navController.navigate(
+                                            "artist/${randomItem.id}",
+                                        )
+                                    }
+
+                                    is PlaylistItem -> {
+                                        navController.navigate("online_playlist/${randomItem.id}")
+                                    }
+                                }
+                            }
+                        }
                 } else if (explorePage?.newReleaseAlbums?.isNotEmpty() == true) {
                     val album = explorePage?.newReleaseAlbums!!.random()
                     playerConnection.playQueue(

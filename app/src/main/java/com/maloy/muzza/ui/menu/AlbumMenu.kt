@@ -1,6 +1,7 @@
 package com.maloy.muzza.ui.menu
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -79,6 +80,7 @@ import com.maloy.muzza.ui.component.ListMenuItem
 import com.maloy.muzza.ui.component.ListDialog
 import com.maloy.muzza.ui.component.ListMenu
 import com.maloy.muzza.ui.component.ListMenuDivider
+import com.maloy.muzza.utils.isInternetAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -475,8 +477,15 @@ fun AlbumMenu(
 
         DownloadListMenu(
             state = downloadState,
+            downloadAvailable = isInternetAvailable(context),
             onDownload = {
-                songs.forEach { downloadUtil.download(it) }
+                if (isInternetAvailable(context)) {
+                    songs.forEach { song ->
+                        downloadUtil.download(song)
+                    }
+                } else {
+                    Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                }
             },
             onRemoveDownload = {
                 showRemoveDownloadDialog = true

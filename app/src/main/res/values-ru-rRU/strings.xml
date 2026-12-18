@@ -55,7 +55,9 @@
     <string name="forgotten_favorites">Забытые избранные</string>
     <string name="keep_listening">Продолжайте слушать</string>
     <string name="similar_to">Похожие на</string>
+    <string name="new_title">НОВИНКИ</string>
     <string name="new_release_albums">Новые релизы альбомов</string>
+    <string name="new_clips">Новые клипы</string>
     <string name="not_internet">Нет подключения к интернету</string>
     <string name="internet_required">Похоже, у вас нет подключения к интернету. Пожалуйста, проверьте свою сеть.</string>
 
@@ -77,6 +79,7 @@
     <string name="most_played_songs">Самые популярные песни</string>
     <string name="most_played_artists">Самые популярные исполнители</string>
     <string name="most_played_albums">Самые популярные альбомы</string>
+    <string name="most_played_playlists">Самые популярные плейлисты</string>
 
     <!-- Search -->
     <string name="search">Поиск</string>
@@ -133,6 +136,7 @@
     <string name="delete_playlist_confirm">Вы уверены, что хотите удалить плейлист «%s»?</string>
     <string name="playlist_author">Ваш плейлист</string>
     <string name="unknow_playlist_author">Неизвестный автор</string>
+    <string name="similar_playlists">Похожие плейлисты</string>
 
     <string name="off">Выключить</string>
 
@@ -158,7 +162,7 @@
     <string name="start_radio">Запустить радио</string>
     <string name="radio_queue_title">Радиостанция по \%s\</string>
     <string name="unknow_playlist_radio_error">Ошибка получения радио для плейлиста</string>
-    <string name="play">Воспоизвести</string>
+    <string name="play">Воспроизвести</string>
     <string name="pause">Пауза</string>
     <string name="play_next">Воспроизвести следующим</string>
     <string name="add_to_queue">Добавить в очередь</string>
@@ -173,7 +177,6 @@
     <string name="import_playlist">Импортировать плейлист</string>
     <string name="add_to_playlist">Добавить в плейлист</string>
     <string name="view_playlist_creator">Перейти к создателю плейлиста</string>
-    <string name="unknown_playlist_creator_error">Неизвестный создатель плейлиста</string>
     <string name="view_artist">Перейти к исполнителю</string>
     <string name="view_artists">Перейти к исполнителям</string>
     <string name="view_album">Перейти к альбому</string>
@@ -346,6 +349,8 @@
     <string name="settings">Настройки</string>
     <string name="appearance">Внешний вид</string>
     <string name="theme">Темы и цвета</string>
+    <string name="theme_mode">Тематический режим</string>
+    <string name="color_palette">Цветовая палитра</string>
     <string name="theme_description">Кастомизиция тем и цветов приложения</string>
     <string name="proxy">ПРОКСИ</string>
     <string name="enable_dynamic_theme">Включить динамическую тему</string>
@@ -469,30 +474,9 @@
     <string name="configure_supported_links">Настройка поддерживаемых ссылок</string>
     <string name="intent_supported_links_not_found">Не удалось найти настройки поддерживаемых ссылок, пожалуйста, настройте их вручную</string>
 
-    <string name="stream_sources">Источники потока</string>
-    <string name="stream_source_order">Порядок источников</string>
-    <string name="stream_source_web_clients">Веб-клиенты</string>
-    <string name="stream_source_native_clients">Нативные клиенты</string>
-    <string name="stream_source_creator_clients">Клиенты для авторов</string>
-    <string name="stream_source_web_remix">WEB_REMIX</string>
-    <string name="stream_source_web_remix_desc">Основной клиент. С авторизацией; охватывает большинство треков.</string>
-    <string name="stream_source_tvhtml5">TVHTML5</string>
-    <string name="stream_source_tvhtml5_desc">ТВ-клиент. Надежный запасной вариант.</string>
-    <string name="stream_source_visionos">visionOS</string>
-    <string name="stream_source_visionos_desc">Apple Vision. Без ограничений; очень надежный.</string>
-    <string name="stream_source_android_vr">Android VR</string>
-    <string name="stream_source_android_vr_desc">VR-клиенты Android (все версии).</string>
-    <string name="stream_source_ios">iOS / iPadOS</string>
-    <string name="stream_source_ios_desc">Клиенты Apple iOS и iPadOS. Отключен по умолчанию; ограничение трафика после ~1 МиБ.</string>
-    <string name="stream_source_web_creator">WEB_CREATOR</string>
-    <string name="stream_source_web_creator_desc">Веб-клиент для авторов.</string>
-    <string name="stream_source_android_creator">ANDROID_CREATOR</string>
-    <string name="stream_source_android_creator_desc">Android-клиент для авторов. Отключен по умолчанию; требуется DroidGuard.</string>
-
     <string name="player_and_audio">Плеер и аудио</string>
     <string name="audio_quality">Качество аудио</string>
     <string name="audio_quality_auto">Авто</string>
-    <string name="audio_quality_max">Максимальное</string>
     <string name="audio_quality_high">Высокое</string>
     <string name="audio_quality_low">Низкое</string>
     <string name="queue">Очередь</string>
@@ -504,7 +488,6 @@
     <string name="audio_normalization">Нормализация аудио</string>
     <string name="play_song_when_bluetooth_device_connected">Продолжить воспроизведение при подключении bluetooth устройства</string>
     <string name="stop_playing_when_song_sound_minimum_volume">Останавливать воспроизведение при минимальном значении громкости</string>
-    <string name="adding_played_songs_to_ytm_history">Добавлять проигранные песни в историю YouTube-Music</string>
     <string name="auto_skip_next_on_error">Автопереход к следующей песне при ошибке</string>
     <string name="auto_skip_next_on_error_desc">Обеспечить непрерывное воспроизведение</string>
     <string name="stop_music_on_task_clear">Останавливать музыку при очистке задач</string>
@@ -632,6 +615,7 @@
     <string name="listen_together_auto_approval_suggestions">Автоподтверждение предложенных песен</string>
     <string name="listen_together_auto_approval_suggestions_desc">Автоматически подтверждать и ставить в очередь предложенные гостями песни</string>
     <string name="listen_together_sync_volume">Синхронизировать громкость с ведущим</string>
+    <string name="listen_together_sync_volume_desc">Уровень громкости гостей будет соответствовать уровню громкости хоста</string>
     <string name="listen_together_connected">Подключено</string>
     <string name="listen_together_connecting">Подключение…</string>
     <string name="listen_together_reconnecting">Переподключение…</string>
@@ -665,4 +649,7 @@
     <string name="user_name">Имя пользователя</string>
     <string name="listen_together_cannot_edit_username_in_room">Нельзя изменить имя пользователя, находясь в комнате</string>
     <string name="error_username_empty">Требуется указать имя пользователя.</string>
+
+    <string name="download_warning">Выполните подключение к Интернету для загрузки</string>
+
 </resources>

@@ -2,6 +2,8 @@ package com.maloy.muzza.ui.screens.playlist
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -132,15 +135,20 @@ import com.maloy.muzza.ui.component.HideOnScrollFAB
 import com.maloy.muzza.ui.component.IconButton
 import com.maloy.muzza.ui.component.LazyColumnScrollbar
 import com.maloy.muzza.ui.component.LocalMenuState
+import com.maloy.muzza.ui.component.NavigationTitle
 import com.maloy.muzza.ui.component.SortHeader
+import com.maloy.muzza.ui.component.YouTubeGridItem
 import com.maloy.muzza.ui.component.YouTubeListItem
 import com.maloy.muzza.ui.component.shimmer.ButtonRowPlaceHolder
+import com.maloy.muzza.ui.component.shimmer.GridItemPlaceHolder
 import com.maloy.muzza.ui.component.shimmer.ListItemPlaceHolder
 import com.maloy.muzza.ui.component.shimmer.PlaylistAlbumItemPlaceHolder
 import com.maloy.muzza.ui.component.shimmer.ShimmerHost
 import com.maloy.muzza.ui.component.shimmer.TextPlaceholder
 import com.maloy.muzza.ui.component.predictiveBackExit
 import com.maloy.muzza.ui.component.rememberPredictiveBackProgress
+import com.maloy.muzza.ui.menu.YouTubeAlbumMenu
+import com.maloy.muzza.ui.menu.YouTubePlaylistMenu
 import com.maloy.muzza.ui.menu.YouTubePlaylistMenuInPlaylistScreen
 import com.maloy.muzza.ui.menu.YouTubeSongMenu
 import com.maloy.muzza.ui.menu.YouTubeSongSelectionMenu
@@ -179,6 +187,7 @@ fun OnlinePlaylistScreen(
 
     val playlist by viewModel.playlist.collectAsState()
     val songs by viewModel.playlistSongs.collectAsState()
+    val similarPlaylists by viewModel.similarPlaylists.collectAsState()
     val dbPlaylist by viewModel.dbPlaylist.collectAsState()
     val isLikedMusicPlaylist = playlist?.id == "LM"
 
@@ -211,7 +220,7 @@ fun OnlinePlaylistScreen(
     val filteredSongs = remember(songs, query, hideExplicit) {
         songs.mapIndexed { index, song -> index to song }
             .filter { (_, song) ->
-                (!hideExplicit || !song.explicit) && (query.text.isEmpty() ||
+                (!hideExplicit || !song.explicit) && (!isSearching ||
                         song.title.contains(query.text, ignoreCase = true) ||
                         song.artists.any { it.name.contains(query.text, ignoreCase = true) })
             }
@@ -587,17 +596,19 @@ fun OnlinePlaylistScreen(
                                                 else -> {
                                                     Button(
                                                         onClick = {
-                                                            viewModel.viewModelScope.launch(
-                                                                Dispatchers.IO
-                                                            ) {
-                                                                syncUtils.syncPlaylist(
-                                                                    playlist.id,
-                                                                    dbPlaylist!!.id
-                                                                )
-                                                            }
+                                                            if (isInternetAvailable(context)) {
+                                                                viewModel.viewModelScope.launch(
+                                                                    Dispatchers.IO
+                                                                ) {
+                                                                    syncUtils.syncPlaylist(
+                                                                        playlist.id,
+                                                                        dbPlaylist!!.id
+                                                                    )
+                                                                }
 
-                                                            songs.forEach { song ->
-                                                                downloadUtil.download(song.toMediaMetadata())
+                                                                songs.forEach { song -> downloadUtil.download(song.toMediaMetadata()) }
+                                                            } else {
+                                                                Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
                                                             }
                                                         },
                                                         modifier = Modifier
@@ -606,7 +617,7 @@ fun OnlinePlaylistScreen(
                                                             .clip(RoundedCornerShape(12.dp))
                                                     ) {
                                                         Icon(
-                                                            painterResource(R.drawable.download),
+                                                            painterResource(if (isInternetAvailable(context)) R.drawable.download else R.drawable.download_off),
                                                             contentDescription = null
                                                         )
                                                     }
@@ -867,11 +878,51 @@ fun OnlinePlaylistScreen(
                             )
                         }
                     }
-                    if (viewModel.continuation != null && songs.isNotEmpty()) {
+                    if (viewModel.songsContinuation != null && songs.isNotEmpty()) {
                         item {
                             ShimmerHost {
                                 repeat(2) {
                                     ListItemPlaceHolder()
+                                }
+                            }
+                        }
+                    }
+                    if (similarPlaylists.isNotEmpty()) {
+                        item {
+                            NavigationTitle(
+                                title = stringResource(R.string.similar_playlists),
+                            )
+                        }
+                        item {
+                            LazyRow {
+                                items(
+                                    items = similarPlaylists,
+                                    key = { it.id },
+                                ) { item ->
+                                    YouTubeGridItem(
+                                        item = item,
+                                        isActive = mediaMetadata?.playlist?.id == item.id,
+                                        isPlaying = isPlaying,
+                                        navController = navController,
+                                        modifier =
+                                            Modifier
+                                                .combinedClickable(
+                                                    onClick = { navController.navigate("online_playlist/${item.id}") },
+                                                    onLongClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        menuState.show {
+                                                            YouTubePlaylistMenu(
+                                                                navController = navController,
+                                                                playlist = playlist,
+                                                                songs = songs,
+                                                                coroutineScope = coroutineScope,
+                                                                onDismiss = menuState::dismiss
+                                                            )
+                                                        }
+                                                    },
+                                                )
+                                                .animateItem(),
+                                    )
                                 }
                             }
                         }

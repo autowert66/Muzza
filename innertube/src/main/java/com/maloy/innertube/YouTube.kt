@@ -6,6 +6,7 @@ import com.maloy.innertube.models.AlbumItem
 import com.maloy.innertube.models.Artist
 import com.maloy.innertube.models.ArtistItem
 import com.maloy.innertube.models.BrowseEndpoint
+import com.maloy.innertube.models.Continuation
 import com.maloy.innertube.models.GridRenderer
 import com.maloy.innertube.models.SectionListRenderer
 import com.maloy.innertube.models.MusicResponsiveListItemRenderer
@@ -19,9 +20,6 @@ import com.maloy.innertube.models.WatchEndpoint
 import com.maloy.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_ATV
 import com.maloy.innertube.models.YTItem
 import com.maloy.innertube.models.YouTubeClient
-import com.maloy.innertube.models.YouTubeClient.Companion.WEB
-import com.maloy.innertube.models.YouTubeClient.Companion.WEB_REMIX
-import com.maloy.innertube.models.YouTubeLocale
 import com.maloy.innertube.models.getContinuation
 import com.maloy.innertube.models.getItems
 import com.maloy.innertube.models.oddElements
@@ -48,8 +46,10 @@ import com.maloy.innertube.pages.HomePage
 import com.maloy.innertube.pages.LibraryContinuationPage
 import com.maloy.innertube.pages.LibraryPage
 import com.maloy.innertube.pages.MoodAndGenres
-import com.maloy.innertube.pages.NewPipeExtractor
 import com.maloy.innertube.pages.NewReleaseAlbumPage
+import com.maloy.innertube.pages.NewClipsPage
+import com.maloy.innertube.pages.NewMixesPlaylistsPage
+import com.maloy.innertube.pages.NewRelasesPage
 import com.maloy.innertube.pages.NextPage
 import com.maloy.innertube.pages.NextResult
 import com.maloy.innertube.pages.PlaylistContinuationPage
@@ -60,6 +60,8 @@ import com.maloy.innertube.pages.SearchResult
 import com.maloy.innertube.pages.SearchSuggestionPage
 import com.maloy.innertube.pages.SearchSummary
 import com.maloy.innertube.pages.SearchSummaryPage
+import com.metrolist.innertubex.models.YouTubeClient.Companion.WEB
+import com.metrolist.innertubex.models.YouTubeClient.Companion.WEB_REMIX
 import io.ktor.client.call.body
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.runBlocking
@@ -78,7 +80,7 @@ import kotlin.random.Random
 object YouTube {
     private val innerTube = InnerTube()
 
-    var locale: YouTubeLocale
+    var locale: com.metrolist.innertubex.models.YouTubeLocale
         get() = innerTube.locale
         set(value) {
             innerTube.locale = value
@@ -113,6 +115,8 @@ object YouTube {
         set(value) {
             innerTube.useLoginForBrowse = value
         }
+
+    fun extractionTransport(): InnerTube.ExtractionTransport = innerTube.extractionTransport()
 
     suspend fun searchSuggestions(query: String): Result<SearchSuggestions> =
         runCatching {
@@ -475,7 +479,7 @@ val response = innerTube.browse(WEB_REMIX, browseId).body<BrowseResponse>()
                 ?: response.header.musicImmersiveHeaderRenderer?.subscriptionButton?.subscribeButtonRenderer
                     ?.shortSubscriberCountText?.runs?.firstOrNull()?.text,
             monthlyListenerCount = response.header.musicImmersiveHeaderRenderer?.monthlyListenerCount?.runs?.firstOrNull()?.text,
-
+            banner = response.background?.thumbnail?.thumbnails?.lastOrNull()?.url ?: response.header.musicVisualHeaderRenderer?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
         )
     }
 
@@ -575,11 +579,12 @@ val response = innerTube.browse(WEB_REMIX, continuation = continuation).body<Bro
         }
     }
 
-    suspend fun playlist(playlistId: String): Result<PlaylistPage> = runCatching {
+    suspend fun playlist(playlistId: String, setLogin: Boolean = true): Result<PlaylistPage> = runCatching {
         val response = innerTube.browse(
             client = WEB_REMIX,
             browseId = "VL$playlistId",
-            setLogin = true
+            setLogin = setLogin,
+            useLoginForBrowseEnabled = setLogin
         ).body<BrowseResponse>()
         val base =
             response.contents?.twoColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents?.firstOrNull()
@@ -734,22 +739,32 @@ val response = innerTube.browse(WEB_REMIX, continuation = continuation).body<Bro
                 val shelf = twoColShelf ?: singleColShelf
                 shelf?.contents?.getContinuation() ?: shelf?.continuations?.getContinuation()
             },
-            continuation =
-                response.contents
+            continuation = run {
+                val twoColShelf = response.contents
                     ?.twoColumnBrowseResultsRenderer
                     ?.secondaryContents
                     ?.sectionListRenderer
-                    ?.continuations
-                    ?.getContinuation(),
+                val singleColShelf = response.contents
+                    ?.singleColumnBrowseResultsRenderer
+                    ?.tabs?.firstOrNull()
+                    ?.tabRenderer?.content
+                    ?.sectionListRenderer
+
+                twoColShelf?.continuations?.getContinuation()
+                    ?: twoColShelf?.contents?.firstOrNull()?.musicPlaylistShelfRenderer?.continuations?.getContinuation()
+                    ?: singleColShelf?.continuations?.getContinuation()
+                    ?: singleColShelf?.contents?.firstOrNull()?.musicPlaylistShelfRenderer?.continuations?.getContinuation()
+            }
         )
     }
 
-    suspend fun playlistContinuation(continuation: String): Result<PlaylistContinuationPage> = runCatching {
+    suspend fun playlistContinuation(continuation: String, setLogin: Boolean = true): Result<PlaylistContinuationPage> = runCatching {
         val response = innerTube.browse(
             client = WEB_REMIX,
             continuation = continuation,
             browseId = "",
-            setLogin = true
+            setLogin = setLogin,
+            useLoginForBrowseEnabled = setLogin
         ).body<BrowseResponse>()
 
         val mainContents: List<MusicShelfRenderer.Content> = response.continuationContents?.sectionListContinuation?.contents
@@ -798,8 +813,22 @@ val response = innerTube.browse(WEB_REMIX, continuation = continuation).body<Bro
                     ?.getContinuation()
         }
 
+        val similarPlaylists = response.continuationContents
+            ?.sectionListContinuation
+            ?.contents
+            .orEmpty()
+            .mapNotNull { it.musicCarouselShelfRenderer }
+            .flatMap { carousel -> carousel.contents.mapNotNull { it.musicTwoRowItemRenderer } }
+            .mapNotNull { renderer ->
+                runCatching {
+                    NewMixesPlaylistsPage.fromMusicTwoRowItemRenderer(renderer)
+                }.getOrNull()
+            }
+            .distinctBy { it.id }
+
         PlaylistContinuationPage(
             songs = songs,
+            similarPlaylists = similarPlaylists,
             continuation = nextContinuation
         )
     }
@@ -852,6 +881,11 @@ val response = innerTube.browse(WEB_REMIX, continuation = continuation).body<Bro
             }?.musicCarouselShelfRenderer?.contents
                 ?.mapNotNull { it.musicTwoRowItemRenderer }
                 ?.mapNotNull(NewReleaseAlbumPage::fromMusicTwoRowItemRenderer).orEmpty(),
+            newClips = response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents?.find {
+                it.musicCarouselShelfRenderer?.header?.musicCarouselShelfBasicHeaderRenderer?.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint?.browseId == "FEmusic_new_releases_videos"
+            }?.musicCarouselShelfRenderer?.contents
+                ?.mapNotNull { it.musicTwoRowItemRenderer }
+                ?.mapNotNull(NewClipsPage::fromMusicTwoRowItemRenderer).orEmpty(),
             moodAndGenres = response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents?.find {
                 it.musicCarouselShelfRenderer?.header?.musicCarouselShelfBasicHeaderRenderer?.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint?.browseId == "FEmusic_moods_and_genres"
             }?.musicCarouselShelfRenderer?.contents
@@ -861,11 +895,34 @@ val response = innerTube.browse(WEB_REMIX, continuation = continuation).body<Bro
         )
     }
 
+    suspend fun newReleasesMixesPlaylists(): Result<NewRelasesPage> = runCatching {
+        val response = innerTube.browse(WEB_REMIX, browseId = "FEmusic_new_releases").body<BrowseResponse>()
+        NewRelasesPage(
+            newMixesPlaylists = response.contents
+                ?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()
+                ?.tabRenderer?.content?.sectionListRenderer?.contents
+                .orEmpty()
+                .firstNotNullOfOrNull { section -> section.gridRenderer }
+                ?.items
+                ?.mapNotNull { it.musicTwoRowItemRenderer }
+                ?.mapNotNull(NewMixesPlaylistsPage::fromMusicTwoRowItemRenderer)
+                .orEmpty()
+        )
+    }
+
     suspend fun newReleaseAlbums(): Result<List<AlbumItem>> = runCatching {
         val response = innerTube.browse(WEB_REMIX, browseId = "FEmusic_new_releases_albums").body<BrowseResponse>()
         response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents?.firstOrNull()?.gridRenderer?.items
             ?.mapNotNull { it.musicTwoRowItemRenderer }
             ?.mapNotNull(NewReleaseAlbumPage::fromMusicTwoRowItemRenderer)
+            .orEmpty()
+    }
+
+    suspend fun newClips(): Result<List<SongItem>> = runCatching {
+        val response = innerTube.browse(WEB_REMIX, browseId = "FEmusic_new_releases_videos").body<BrowseResponse>()
+        response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents?.firstOrNull()?.gridRenderer?.items
+            ?.mapNotNull { it.musicTwoRowItemRenderer }
+            ?.mapNotNull(NewClipsPage::fromMusicTwoRowItemRenderer)
             .orEmpty()
     }
 
@@ -1069,49 +1126,6 @@ val response = innerTube.browse(WEB_REMIX, continuation = continuation).body<Bro
         )
     }
 
-    fun getNewPipeStreamUrls(videoId: String): List<Pair<Int, String>> {
-        return NewPipeExtractor.newPipePlayer(videoId)
-    }
-
-    suspend fun newPipePlayer(
-        videoId: String,
-        tempRes: PlayerResponse,
-    ): PlayerResponse? {
-        if (tempRes.playabilityStatus.status != "OK") {
-            return null
-        }
-
-        val streamsList = getNewPipeStreamUrls(videoId)
-        if (streamsList.isEmpty()) return null
-
-        val decodedSigResponse = tempRes.copy(
-            streamingData = tempRes.streamingData?.copy(
-                formats = tempRes.streamingData.formats?.map { format ->
-                    format.copy(
-                        url = streamsList.find { it.first == format.itag }?.second ?: format.url,
-                    )
-                },
-                adaptiveFormats = tempRes.streamingData.adaptiveFormats.map { adaptiveFormat ->
-                    adaptiveFormat.copy(
-                        url = streamsList.find { it.first == adaptiveFormat.itag }?.second ?: adaptiveFormat.url,
-                    )
-                },
-            ),
-        )
-
-        val urlList = (
-                decodedSigResponse.streamingData?.adaptiveFormats?.mapNotNull { it.url }?.toMutableList() ?: mutableListOf()
-                ).apply {
-                decodedSigResponse.streamingData?.formats?.mapNotNull { it.url }?.let { addAll(it) }
-            }
-
-        return if (urlList.isNotEmpty()) {
-            decodedSigResponse
-        } else {
-            null
-        }
-    }
-
     suspend fun player(
         videoId: String,
         playlistId: String? = null,
@@ -1172,40 +1186,103 @@ val response = innerTube.browse(WEB_REMIX, continuation = continuation).body<Bro
         )
     }
 
-    suspend fun next(endpoint: WatchEndpoint, continuation: String? = null): Result<NextResult> = runCatching {
-        val response = innerTube.next(WEB_REMIX, endpoint.videoId, endpoint.playlistId, endpoint.playlistSetVideoId, endpoint.index, endpoint.params, continuation).body<NextResponse>()
-        val title = response.contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs[0].tabRenderer.content?.musicQueueRenderer?.header?.musicQueueHeaderRenderer?.subtitle?.runs?.firstOrNull()?.text
-        val playlistPanelRenderer = response.continuationContents?.playlistPanelContinuation
-            ?: response.contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs[0].tabRenderer.content?.musicQueueRenderer?.content?.playlistPanelRenderer!!
-        val items = playlistPanelRenderer.contents.mapNotNull { content ->
-            content.playlistPanelVideoRenderer
-                ?.let(NextPage::fromPlaylistPanelVideoRenderer)
-                ?.let { it to content.playlistPanelVideoRenderer.selected }
+    suspend fun next(
+        endpoint: WatchEndpoint,
+        continuation: String? = null,
+    ): Result<NextResult> =
+        runCatching {
+            val response =
+                innerTube
+                    .next(
+                        WEB_REMIX,
+                        endpoint.videoId,
+                        endpoint.playlistId,
+                        endpoint.playlistSetVideoId,
+                        endpoint.index,
+                        endpoint.params,
+                        continuation,
+                    ).body<NextResponse>()
+
+            val watchNextTabs =
+                response.contents.singleColumnMusicWatchNextResultsRenderer
+                    .tabbedRenderer
+                    .watchNextTabbedResultsRenderer
+                    .tabs
+            val lyricsBrowseEndpoint =
+                watchNextTabs.firstNotNullOfOrNull { tab ->
+                    tab.tabRenderer.endpoint
+                        ?.browseEndpoint
+                        ?.takeIf { it.browseId.startsWith("MPLYt") }
+                }
+            val relatedBrowseEndpoint =
+                watchNextTabs.firstNotNullOfOrNull { tab ->
+                    tab.tabRenderer.endpoint
+                        ?.browseEndpoint
+                        ?.takeIf { it.browseId.startsWith("MPTRt") }
+                }
+            val playlistPanelRenderer =
+                response.continuationContents?.playlistPanelContinuation
+                    ?: response.contents.singleColumnMusicWatchNextResultsRenderer
+                        .tabbedRenderer
+                        .watchNextTabbedResultsRenderer
+                        .tabs[0]
+                        .tabRenderer
+                        .content
+                        ?.musicQueueRenderer
+                        ?.content
+                        ?.playlistPanelRenderer!!
+            val title =
+                response.contents.singleColumnMusicWatchNextResultsRenderer
+                    .tabbedRenderer
+                    .watchNextTabbedResultsRenderer
+                    .tabs[0]
+                    .tabRenderer
+                    .content
+                    ?.musicQueueRenderer
+                    ?.header
+                    ?.musicQueueHeaderRenderer
+                    ?.subtitle
+                    ?.runs
+                    ?.firstOrNull()
+                    ?.text
+            val items =
+                playlistPanelRenderer.contents.mapNotNull { content ->
+                    content.playlistPanelVideoRenderer
+                        ?.let(NextPage::fromPlaylistPanelVideoRenderer)
+                        ?.let { it to content.playlistPanelVideoRenderer.selected }
+                }
+            val songs = items.map { it.first }
+            val currentIndex = items.indexOfFirst { it.second }.takeIf { it != -1 }
+
+            playlistPanelRenderer.contents
+                .lastOrNull()
+                ?.automixPreviewVideoRenderer
+                ?.content
+                ?.automixPlaylistVideoRenderer
+                ?.navigationEndpoint
+                ?.watchPlaylistEndpoint
+                ?.let { watchPlaylistEndpoint ->
+                    return@runCatching next(watchPlaylistEndpoint).getOrThrow().let { result ->
+                        result.copy(
+                            title = title,
+                            items = songs + result.items,
+                            lyricsEndpoint = lyricsBrowseEndpoint,
+                            relatedEndpoint = relatedBrowseEndpoint,
+                            currentIndex = currentIndex,
+                            endpoint = watchPlaylistEndpoint,
+                        )
+                    }
+                }
+            NextResult(
+                title = title,
+                items = songs,
+                currentIndex = currentIndex,
+                lyricsEndpoint = lyricsBrowseEndpoint,
+                relatedEndpoint = relatedBrowseEndpoint,
+                continuation = playlistPanelRenderer.continuations?.getContinuation(),
+                endpoint = endpoint
+            )
         }
-        val songs = items.map { it.first }
-        val currentIndex = items.indexOfFirst { it.second }.takeIf { it != -1 }
-        playlistPanelRenderer.contents.lastOrNull()?.automixPreviewVideoRenderer?.content?.automixPlaylistVideoRenderer?.navigationEndpoint?.watchPlaylistEndpoint?.let { watchPlaylistEndpoint ->
-            return@runCatching next(watchPlaylistEndpoint).getOrThrow().let { result ->
-                result.copy(
-                    title = title,
-                    items = songs + result.items,
-                    lyricsEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs.getOrNull(1)?.tabRenderer?.endpoint?.browseEndpoint,
-                    relatedEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs.getOrNull(2)?.tabRenderer?.endpoint?.browseEndpoint,
-                    currentIndex = currentIndex,
-                    endpoint = watchPlaylistEndpoint
-                )
-            }
-        }
-        NextResult(
-            title = title,
-            items = songs,
-            currentIndex = currentIndex,
-            lyricsEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs.getOrNull(1)?.tabRenderer?.endpoint?.browseEndpoint,
-            relatedEndpoint = response.contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs.getOrNull(2)?.tabRenderer?.endpoint?.browseEndpoint,
-            continuation = playlistPanelRenderer.continuations?.getContinuation(),
-            endpoint = endpoint
-        )
-    }
 
     suspend fun lyrics(endpoint: BrowseEndpoint): Result<String?> = runCatching {
         val response =

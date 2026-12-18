@@ -2,6 +2,7 @@ package com.maloy.muzza.ui.menu
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -616,8 +617,15 @@ fun PlaylistMenu(
             }
             DownloadListMenu(
                 state = downloadState,
+                downloadAvailable = isInternetAvailable(context),
                 onDownload = {
-                    songs.forEach { downloadUtil.download(it) }
+                    if (isInternetAvailable(context)) {
+                        songs.forEach { song ->
+                            downloadUtil.download(song)
+                        }
+                    } else {
+                        Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                    }
                 },
                 onRemoveDownload = {
                     showRemoveDownloadDialog = true

@@ -17,6 +17,7 @@ import com.maloy.muzza.constants.PlaylistSortType
 import com.maloy.muzza.db.MusicDatabase
 import com.maloy.muzza.db.entities.Album
 import com.maloy.muzza.db.entities.LocalItem
+import com.maloy.muzza.db.entities.Playlist
 import com.maloy.muzza.db.entities.Song
 import com.maloy.muzza.models.SimilarRecommendation
 import com.maloy.muzza.models.data.CommunityPlaylistItem
@@ -68,12 +69,22 @@ class HomeViewModel @Inject constructor(
     val speedDialItems: StateFlow<List<YTItem>> =
         combine(
             database.speedDialDao.getAll(),
+            homePage,
             keepListening,
             quickPicks
-        ) { pinned, keepListening, quick ->
+        ) { pinned, home, keepListening, quick ->
             val pinnedItems = pinned.map { it.toYTItem() }
             val filled = pinnedItems.toMutableList()
             val targetSize = 27
+
+            home?.sections?.flatMap { it.items }?.let { homeItems ->
+                val needed = targetSize - filled.size
+                if (needed > 0) {
+                    val available = homeItems
+                        .filter { item -> filled.none { p -> p.id == item.id } }
+                    filled.addAll(available.take(needed))
+                }
+            }
 
             if (filled.size < targetSize) {
                 keepListening?.let { k ->
@@ -99,7 +110,8 @@ class HomeViewModel @Inject constructor(
                                     )
                                 },
                                 thumbnail = item.thumbnailUrl ?: "",
-                                explicit = item.song.explicit
+                                explicit = item.song.explicit,
+                                isVideoSongChange = item.song.isVideoSong
                             )
                             is Album -> AlbumItem(
                                 browseId = item.id,
@@ -113,6 +125,22 @@ class HomeViewModel @Inject constructor(
                                 },
                                 year = item.album.year,
                                 thumbnail = item.thumbnailUrl ?: "",
+                                radioEndpoint = null
+                            )
+                            is Playlist -> PlaylistItem(
+                                id = item.playlist.browseId!!,
+                                title = item.playlist.name,
+                                thumbnail = item.playlist.thumbnailUrl ?: "",
+                                author = item.playlist.let {
+                                    com.maloy.innertube.models.Artist(
+                                        id = it.playlistAuthorsId,
+                                        name = it.playlistAuthorName.orEmpty()
+                                    )
+                                },
+                                authorAvatarUrl = null,
+                                songCountText = null,
+                                playEndpoint = null,
+                                shuffleEndpoint = null,
                                 radioEndpoint = null
                             )
                             else -> null
@@ -145,7 +173,8 @@ class HomeViewModel @Inject constructor(
                                 )
                             },
                             thumbnail = song.thumbnailUrl ?: "",
-                            explicit = song.song.explicit
+                            explicit = song.song.explicit,
+                            isVideoSongChange = song.song.isVideoSong
                         )
                     }
                     filled.addAll(available.take(needed))
@@ -183,84 +212,18 @@ class HomeViewModel @Inject constructor(
             isRandomizing.value = true
             kotlinx.coroutines.delay(1000)
 
-            val userSongs = mutableListOf<YTItem>()
-            val otherSources = mutableListOf<YTItem>()
+            val all = speedDialItems.value.distinctBy { it.id }
+            if (all.isEmpty()) return null
 
-            quickPicks.value?.let { songs ->
-                userSongs.addAll(songs.filter { !it.song.isLocal }.map { song ->
-                    SongItem(
-                        id = song.id,
-                        title = song.title,
-                        artists = song.artists.map { artist ->
-                            com.maloy.innertube.models.Artist(
-                                name = artist.name,
-                                id = artist.id
-                            )
-                        },
-                        album = song.album.let { album ->
-                            com.maloy.innertube.models.Album(
-                                name = album?.title ?: "",
-                                id = album?.id ?: ""
-                            )
-                        },
-                        thumbnail = song.thumbnailUrl ?: "",
-                        explicit = song.song.explicit
-                    )
-                })
-            }
+            val userSongs = all.filterIsInstance<SongItem>().filter { !it.isVideoSongChange }
+            val others = all.filter { it !is SongItem }
 
-            keepListening.value?.let { items ->
-                items.forEach { item ->
-                    when (item) {
-                        is Song -> {
-                            if (!item.song.isLocal) {
-                                userSongs.add(SongItem(
-                                    id = item.id,
-                                    title = item.title,
-                                    artists = item.artists.map { artist ->
-                                        com.maloy.innertube.models.Artist(
-                                            name = artist.name,
-                                            id = artist.id
-                                        )
-                                    },
-                                    album = item.album.let { album ->
-                                        com.maloy.innertube.models.Album(
-                                            name = album?.title ?: "",
-                                            id = album?.id ?: ""
-                                        )
-                                    },
-                                    thumbnail = item.thumbnailUrl ?: "",
-                                    explicit = item.song.explicit
-                                ))
-                            }
-                        }
-                        is Album -> otherSources.add(AlbumItem(
-                            browseId = item.id,
-                            playlistId = item.album.playlistId ?: "",
-                            title = item.title,
-                            artists = item.artists.map { artist ->
-                                com.maloy.innertube.models.Artist(
-                                    name = artist.name,
-                                    id = artist.id
-                                )
-                            },
-                            year = item.album.year,
-                            radioEndpoint = null,
-                            thumbnail = item.thumbnailUrl ?: "",
-                        ))
-                        else -> {}
-                    }
-                }
-            }
-            otherSources.addAll(allYtItems.value)
+            val pickFromUser = userSongs.isNotEmpty() &&
+                    (others.isEmpty() || Random.nextFloat() < 0.8f)
 
-            val item = if (userSongs.isNotEmpty() && (otherSources.isEmpty() || Random.nextFloat() < 0.8f)) {
-                userSongs.distinctBy { it.id }.shuffled().firstOrNull()
-            } else {
-                otherSources.distinctBy { it.id }.shuffled().firstOrNull()
-            } ?: userSongs.firstOrNull() ?: otherSources.firstOrNull()
-
-            return item
+            return (if (pickFromUser) userSongs else others.ifEmpty { all })
+                .shuffled()
+                .firstOrNull()
         } finally {
             isRandomizing.value = false
         }
@@ -309,11 +272,7 @@ class HomeViewModel @Inject constructor(
         dailyDiscover.value = items.toList().distinctBy { it.recommendation.id }.shuffled()
     }
 
-    suspend fun load() {
-        isLoading.value = true
-
-        val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-
+    private suspend fun loadLocalData() {
         quickPicks.value = database.quickPicks()
             .first().shuffled().take(20)
 
@@ -325,12 +284,21 @@ class HomeViewModel @Inject constructor(
             .first().shuffled().take(10)
         val keepListeningAlbums = database.mostPlayedAlbums(fromTimeStamp, limit = 8, offset = 2)
             .first().filter { it.album.thumbnailUrl != null }.shuffled().take(5)
+        val keepListeningPlaylists = database.mostPlayedPlaylists(fromTimeStamp, limit = 8, offset = 2)
+            .first().filter { it.playlist.thumbnailUrl != null }.shuffled().take(5)
         val keepListeningArtists = database.mostPlayedArtists(fromTimeStamp)
             .first().filter { it.artist.isYouTubeArtist && it.artist.thumbnailUrl != null }.shuffled().take(5)
-        keepListening.value = (keepListeningSongs + keepListeningAlbums + keepListeningArtists).shuffled()
+        keepListening.value = (keepListeningSongs + keepListeningAlbums + keepListeningPlaylists + keepListeningArtists).shuffled()
 
         allLocalItems.value = (quickPicks.value.orEmpty() + forgottenFavorites.value.orEmpty() + keepListening.value.orEmpty())
             .filter { it is Song || it is Album }
+    }
+
+    suspend fun load() {
+        isLoading.value = true
+        val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+        loadLocalData()
+        val fromTimeStamp = System.currentTimeMillis() - 86400000 * 7 * 2
 
         val artistRecommendations =
             database.mostPlayedArtists(fromTimeStamp, limit = 10).first()
@@ -489,18 +457,27 @@ class HomeViewModel @Inject constructor(
             homePage.value = previousHomePage.value
             previousHomePage.value = null
             selectedChip.value = null
+            viewModelScope.launch(Dispatchers.IO) {
+                loadLocalData()
+            }
             return
         }
         if (selectedChip.value == null) {
             previousHomePage.value = homePage.value
         }
         viewModelScope.launch(Dispatchers.IO) {
+            loadLocalData()
+
             val nextSections = YouTube.home(params = chip.endpoint?.params).getOrNull() ?: return@launch
             homePage.value = nextSections.copy(
                 chips = homePage.value?.chips,
                 sections = nextSections.sections
             )
             selectedChip.value = chip
+
+            allYtItems.value = similarRecommendations.value?.flatMap { it.items }.orEmpty() +
+                    homePage.value?.sections?.flatMap { it.items }.orEmpty() +
+                    explorePage.value?.newReleaseAlbums.orEmpty()
         }
     }
 

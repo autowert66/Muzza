@@ -1,6 +1,8 @@
 package com.maloy.muzza.ui.screens.playlist
 
 import android.annotation.SuppressLint
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -158,7 +160,9 @@ import kotlinx.coroutines.withContext
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-@SuppressLint("UnusedBoxWithConstraintsScope", "SuspiciousIndentation")
+@SuppressLint("UnusedBoxWithConstraintsScope", "SuspiciousIndentation",
+    "LocalContextGetResourceValueCall"
+)
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AutoPlaylistLikedScreen(
@@ -337,7 +341,7 @@ fun AutoPlaylistLikedScreen(
         )
     }
     val searchQueryStr = searchQuery.text.trim()
-    val filteredSongs = if (searchQueryStr.isEmpty()) {
+    val filteredSongs = if (!isSearching) {
         songs
     } else {
         songs.filter { song ->
@@ -624,7 +628,13 @@ fun AutoPlaylistLikedScreen(
                                         else -> {
                                             Button(
                                                 onClick = {
-                                                    songs.forEach { downloadUtil.download(it) }
+                                                    if (isInternetAvailable(context)) {
+                                                        songs.forEach { song ->
+                                                            downloadUtil.download(song)
+                                                        }
+                                                    } else {
+                                                        Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
+                                                    }
                                                 },
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -632,7 +642,7 @@ fun AutoPlaylistLikedScreen(
                                                     .clip(RoundedCornerShape(12.dp))
                                             ) {
                                                 Icon(
-                                                    painter = painterResource(R.drawable.download),
+                                                    painter = painterResource(if (isInternetAvailable(context)) R.drawable.download else R.drawable.download_off),
                                                     contentDescription = null
                                                 )
                                             }

@@ -3,6 +3,7 @@ package com.maloy.muzza.ui.screens.library
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -107,6 +109,7 @@ import com.maloy.muzza.ui.component.shimmer.ListItemPlaceHolder
 import com.maloy.muzza.ui.component.shimmer.ShimmerHost
 import com.maloy.muzza.ui.menu.PlaylistMenu
 import com.maloy.muzza.ui.utils.backToMain
+import com.maloy.muzza.ui.utils.switchFilter
 import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.rememberEnumPreference
 import com.maloy.muzza.utils.rememberPreference
@@ -228,7 +231,7 @@ fun LibraryPlaylistsScreen(
     )
     val focusRequester = remember { FocusRequester() }
     val searchQueryStr = searchQuery.text.trim()
-    val filteredPlaylists = if (searchQueryStr.isEmpty()) {
+    val filteredPlaylists = if (!isSearching) {
         playlists
     } else {
         playlists?.filter { playlists ->
@@ -237,6 +240,12 @@ fun LibraryPlaylistsScreen(
                         ?.contains(searchQueryStr, ignoreCase = true) == true
         }
     }
+
+    val filterOrder = listOf(
+        PlaylistFilter.LIKED,
+        PlaylistFilter.LOCAL,
+        PlaylistFilter.DOWNLOADED
+    )
 
     LaunchedEffect(isSearching) {
         if (isSearching) {
@@ -383,6 +392,21 @@ fun LibraryPlaylistsScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(Unit) {
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalDrag = 0f },
+                    onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                    onDragEnd = {
+                        val threshold = 100f
+                        when {
+                            totalDrag > threshold -> switchFilter(filter, filterOrder, -1) { filter = it }
+                            totalDrag < -threshold -> switchFilter(filter, filterOrder, 1) { filter = it }
+                        }
+                        totalDrag = 0f
+                    }
+                )
+            }
             .pullToRefresh(
                 enabled = filter == PlaylistFilter.LIKED && ytmSync && isLoggedIn && isInternetAvailable(context),
                 state = pullRefreshState,

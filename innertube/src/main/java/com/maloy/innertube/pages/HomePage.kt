@@ -11,6 +11,7 @@ import com.maloy.innertube.models.MusicTwoRowItemRenderer
 import com.maloy.innertube.models.PlaylistItem
 import com.maloy.innertube.models.SectionListRenderer
 import com.maloy.innertube.models.SongItem
+import com.maloy.innertube.models.WatchEndpoint
 import com.maloy.innertube.models.YTItem
 import com.maloy.innertube.models.filterExplicit
 import com.maloy.innertube.models.oddElements
@@ -43,6 +44,7 @@ data class HomePage(
         val endpoint: BrowseEndpoint?,
         val items: List<YTItem>,
         val sectionType: SectionType,
+        val watchEndpoint: WatchEndpoint?,
     ) {
         companion object {
             fun fromMusicCarouselShelfRenderer(renderer: MusicCarouselShelfRenderer): Section? {
@@ -51,7 +53,12 @@ data class HomePage(
                         ?: return null,
                     label = renderer.header.musicCarouselShelfBasicHeaderRenderer.strapline?.runs?.firstOrNull()?.text,
                     thumbnail = renderer.header.musicCarouselShelfBasicHeaderRenderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl(),
-                    endpoint = renderer.header.musicCarouselShelfBasicHeaderRenderer.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint,
+                    endpoint = renderer.header.musicCarouselShelfBasicHeaderRenderer.title.runs.firstOrNull { it.navigationEndpoint?.browseEndpoint?.browseId != null }
+                        ?.navigationEndpoint?.browseEndpoint
+                        ?: renderer.header.musicCarouselShelfBasicHeaderRenderer.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint,
+                    watchEndpoint = (renderer.header.musicCarouselShelfBasicHeaderRenderer.title.runs.firstOrNull { it.navigationEndpoint?.watchEndpoint != null }
+                        ?.navigationEndpoint?.watchEndpoint
+                        ?: renderer.header.musicCarouselShelfBasicHeaderRenderer.moreContentButton?.buttonRenderer?.navigationEndpoint?.watchEndpoint),
                     items = renderer.contents.mapNotNull {
                         it.musicTwoRowItemRenderer?.let { renderer ->
                             fromMusicTwoRowItemRenderer(
@@ -88,7 +95,16 @@ data class HomePage(
                                     listOf(Artist(name = run.text, id = null))
                                 } ?: emptyList()
                             },
-                            album = null,
+                            album = renderer.menu?.menuRenderer?.items?.mapNotNull { it.menuNavigationItemRenderer }
+                                ?.firstOrNull {
+                                    it.navigationEndpoint.browseEndpoint?.browseId?.startsWith("MPREb_") == true
+                                }
+                                ?.let { item ->
+                                    Album(
+                                        name = "",
+                                        id = item.navigationEndpoint.browseEndpoint?.browseId ?: return null
+                                    )
+                                },
                             duration = null,
                             thumbnail = renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl()
                                 ?: return null,
@@ -127,10 +143,12 @@ data class HomePage(
                                 "VL"
                             ) ?: return null,
                             title = renderer.title.runs?.firstOrNull()?.text ?: return null,
-                            author = Artist(
-                                name = renderer.subtitle?.runs?.firstOrNull()?.text ?: return null,
-                                id = null
-                            ),
+                            author = renderer.subtitle?.runs?.firstOrNull()?.let { runs ->
+                                Artist(
+                                    name = renderer.subtitle.runs.joinToString(separator = "") { it.text },
+                                    id = runs.navigationEndpoint?.browseEndpoint?.browseId
+                                )
+                            },
                             songCountText = null,
                             thumbnail = renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl()
                                 ?: return null,

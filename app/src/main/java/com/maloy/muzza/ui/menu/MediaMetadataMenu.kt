@@ -2,6 +2,7 @@ package com.maloy.muzza.ui.menu
 
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -62,6 +63,7 @@ import com.maloy.muzza.ui.component.ListMenuItem
 import com.maloy.muzza.ui.component.ListDialog
 import com.maloy.muzza.ui.component.ListMenu
 import com.maloy.muzza.ui.component.MediaMetadataListItem
+import com.maloy.muzza.utils.isInternetAvailable
 import com.maloy.muzza.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -403,11 +405,16 @@ fun MediaMetadataMenu(
             }
             DownloadListMenu(
                 state = download?.state,
+                downloadAvailable = isInternetAvailable(context),
                 onDownload = {
-                    database.transaction {
-                        insert(mediaMetadata)
+                    if (isInternetAvailable(context)) {
+                        database.transaction {
+                            insert(mediaMetadata)
+                        }
+                        downloadUtil.download(mediaMetadata)
+                    } else {
+                        Toast.makeText(context, R.string.download_warning,Toast.LENGTH_LONG).show()
                     }
-                    downloadUtil.download(mediaMetadata)
                 },
                 onRemoveDownload = {
                     DownloadService.sendRemoveDownload(
@@ -462,7 +469,7 @@ fun MediaMetadataMenu(
                 }
             }
         }
-        if (!mediaMetadata.isLocal && mediaMetadata.album != null) {
+        if (!mediaMetadata.isLocal && mediaMetadata.album != null && !mediaMetadata.isVideoSong) {
             item {
                 HorizontalDivider()
             }

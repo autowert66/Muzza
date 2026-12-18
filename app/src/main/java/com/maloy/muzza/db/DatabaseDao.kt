@@ -59,6 +59,8 @@ import java.time.LocalDateTime
 
 @Dao
 interface DatabaseDao {
+    @Query("SELECT * FROM song WHERE id = :songId LIMIT 1")
+    suspend fun songEntity(songId: String): SongEntity?
     @Transaction
     @Query("SELECT * FROM song WHERE inLibrary IS NOT NULL ORDER BY rowId")
     fun songsByRowIdAsc(): Flow<List<Song>>
@@ -120,8 +122,14 @@ interface DatabaseDao {
     @Query("SELECT COUNT(1) FROM song WHERE liked")
     fun likedSongsCount(): Flow<Int>
 
+    @Query("SELECT COUNT(1) FROM song WHERE liked AND NOT explicit")
+    fun likedSongCountExplicit(): Flow<Int>
+
     @Query("SELECT COUNT(1) FROM song WHERE inLibrary")
     fun librarySongsCount(): Flow<Int>
+
+    @Query("SELECT COUNT(1) FROM song where inLibrary AND NOT explicit")
+    fun librarySongCountExplicit(): Flow<Int>
 
     @Query("SELECT COUNT(1) FROM song WHERE isLocal")
     fun localSongsCount(): Flow<Int>
@@ -342,6 +350,29 @@ interface DatabaseDao {
     """
     )
     fun mostPlayedAlbums(fromTimeStamp: Long, limit: Int = 6, offset: Int = 0): Flow<List<Album>>
+
+    @Transaction
+    @Query(
+        """
+SELECT playlist.*, 
+       (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount
+FROM playlist
+    WHERE id IN (
+        SELECT playlist_song_map.playlistId
+        FROM event
+                 JOIN
+             song ON event.songId = song.id
+                 JOIN
+             playlist_song_map ON playlist_song_map.songId = song.id
+        WHERE event.timestamp > :fromTimeStamp
+        GROUP BY playlist_song_map.playlistId
+        HAVING playlist_song_map.playlistId IS NOT NULL
+        ORDER BY sum(event.playTime) DESC
+        LIMIT :limit OFFSET :offset
+    )
+    """
+    )
+    fun mostPlayedPlaylists(fromTimeStamp: Long, limit: Int = 6, offset: Int = 0): Flow<List<Playlist>>
 
     @Transaction
     @Query("SELECT * FROM song WHERE id = :songId")
