@@ -69,7 +69,7 @@ class StatsViewModel @Inject constructor(
 
     val mostPlayedPlaylists = statPeriod.flatMapLatest { period ->
         database.mostPlayedPlaylists(period.toTimeMillis())
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     fun load() {
         viewModelScope.launch {
@@ -110,7 +110,7 @@ class StatsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             mostPlayedPlaylists.collect { playlists ->
-                playlists.distinctBy { it.playlist.browseId }.let { correctedPlaylists ->
+                playlists.orEmpty().distinctBy { it.playlist.browseId }.let { correctedPlaylists ->
                     correctedPlaylists.filter { it.songCount == 0 }
                         .forEach { playlist ->
                             runCatching {

@@ -83,12 +83,14 @@ fun StatsScreen(
     val mostPlayedSongsState by viewModel.mostPlayedSongs.collectAsState()
     val mostPlayedArtistsState by viewModel.mostPlayedArtists.collectAsState()
     val mostPlayedAlbumsState by viewModel.mostPlayedAlbums.collectAsState()
+    val mostPlayedPlaylistsState by viewModel.mostPlayedPlaylists.collectAsState()
     val isLoadingStats =
-        mostPlayedSongsState == null && mostPlayedArtistsState == null && mostPlayedAlbumsState == null
+        mostPlayedSongsState == null && mostPlayedArtistsState == null &&
+            mostPlayedAlbumsState == null && mostPlayedPlaylistsState == null
     val mostPlayedSongs = mostPlayedSongsState.orEmpty()
     val mostPlayedArtists = mostPlayedArtistsState.orEmpty()
     val mostPlayedAlbums = mostPlayedAlbumsState.orEmpty()
-    val mostPlayedPlaylists by viewModel.mostPlayedPlaylists.collectAsState()
+    val mostPlayedPlaylists = mostPlayedPlaylistsState.orEmpty()
     val lazylistState = rememberLazyListState()
 
     val coroutineScope = rememberCoroutineScope()
@@ -125,7 +127,7 @@ fun StatsScreen(
                 }
                 return@LazyColumn
             }
-            if (mostPlayedSongs.isEmpty() && mostPlayedArtists.isEmpty() && mostPlayedAlbums.isEmpty()) {
+            if (mostPlayedSongs.isEmpty() && mostPlayedArtists.isEmpty() && mostPlayedAlbums.isEmpty() && mostPlayedPlaylists.isEmpty()) {
                 item {
                     EmptyPlaceholder(
                         icon = R.drawable.trending_up,
